@@ -238,6 +238,7 @@ keys and exercises every admission outcome. The suite IS the spec (see
 
 ## Documentation
 
+- [Portable Evidence, Local Trust](https://datatracker.ietf.org/doc/draft-chandra-portable-evidence-local-trust/) — IETF Internet-Draft on verifying a presented credential and applying the receiving network’s admission policy.
 - [`docs/WALKTHROUGH.md`](./docs/WALKTHROUGH.md) — illustrated tour of the viewer + the mechanisms.
 - [`SPEC.md`](./SPEC.md) — normative credential + admission profile (working draft).
 - [`WHITEPAPER.md`](./WHITEPAPER.md) — design rationale.
