@@ -66,6 +66,8 @@ chooses per its threat model. `THREATMODEL.md` states the boundary precisely.
 
 ## 5. Demonstration
 
+The IETF Internet-Draft [Portable Evidence, Local Trust](https://datatracker.ietf.org/doc/draft-chandra-portable-evidence-local-trust/) describes how a receiving network verifies the inline credential and uses its own admission criteria.
+
 A live, in-browser viewer ([demoparc.stellarminds.ai](https://demoparc.stellarminds.ai))
 makes the axioms concrete — it re-verifies every signature and Merkle proof client-side,
 trusting no server. A single agent earns reputation across three *different kinds* of trust
