@@ -16,8 +16,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[dev]"
+      # `pq` is the optional post-quantum signatures extra. It is installed here so
+      # the hybrid-signature tests run in CI instead of being skipped.
+      - run: pip install -e ".[dev,pq]"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy sm_parc
       - run: coverage run -m pytest && coverage report
+        env:
+          # The post-quantum tests skip when the `pq` extra is missing. In CI that
+          # must be a failure, never a skip.
+          SM_PARC_REQUIRE_PQ: "1"
+      # The library must import and behave as before without the extra: run the
+      # suite once more with `sm-signing` removed. The hybrid tests skip here,
+      # and tests/test_pq_absent.py checks the verdicts a verifier without the
+      # extra must give.
+      - run: pip uninstall -y sm-signing
+      - run: python -m pytest -q
+        env:
+          SM_PARC_EXPECT_NO_PQ: "1"

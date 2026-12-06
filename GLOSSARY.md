@@ -21,6 +21,7 @@ them verbatim and identically in every repo.** The source of truth for `ARP` / `
 | **DID** | Decentralized Identifier (W3C) |
 | **JCS** | JSON Canonicalization Scheme (RFC 8785) |
 | **SCC** | Strongly Connected Component (graph theory; Tarjan's algorithm) |
+| **ML-DSA** | Module-Lattice-Based Digital Signature Algorithm (FIPS 204) — the post-quantum signature next to Ed25519 |
 
 ---
 

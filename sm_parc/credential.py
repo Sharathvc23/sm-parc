@@ -7,6 +7,12 @@ by the originating chapter or a credentialed auditor. The proof is Ed25519 over 
 JCS-canonical VC sans-``proof`` — the same canonical signing path as ARP receipts
 and DATs, so the whole stack verifies signatures one way.
 
+A credential MAY also carry post-quantum (ML-DSA, FIPS 204) signatures next to the
+Ed25519 proof: ``build_reputation_credential(..., pq_signer=...)`` adds them, and the
+``pq_policy`` argument of :func:`verify_credential` (and of the admission gates)
+decides what they must establish. Without ``pq_signer`` a credential is
+byte-for-byte what it always was. See ``sm_parc.pq`` and ``SPEC.md`` §3.4.
+
 The credential is the *portable* form: an agent carries it to a new chapter, which
 verifies the proof and recomputes the ledger (see ``sm_parc.admission``) without
 trusting the issuing chapter's live server. The default scoring method is the
@@ -19,8 +25,10 @@ from __future__ import annotations
 import base64
 import re
 import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import base58
 import jcs
@@ -31,9 +39,20 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from sm_arp.vrp import SCORING_METHOD_V2
 
+from . import pq as _pq
 from .context import CONTEXT_V2, CREDENTIAL_TYPE, PARC_CONTEXT, PROOF_TYPE
+from .pq import PQ_EXTENSION_KEY, PQKeyResolver
+
+if TYPE_CHECKING:
+    from sm_signing import BindingStore, Signer
 
 _DID_PREFIX = b"\xed\x01"
+
+# Bounds applied to text taken from a credential BEFORE it is decoded. An Ed25519
+# did:key is 56 characters and an Ed25519 proofValue 88; both bounds leave room
+# for every value 0.3.0 accepted, and refuse megabytes of base58/base64 outright.
+_MAX_ISSUER_CHARS = 64
+_MAX_PROOF_VALUE_CHARS = 256
 
 # RFC 3339 `date-time`: full date, "T", full time (optional fraction), and a MANDATORY
 # offset ("Z" or ±hh:mm). Stricter than ``datetime.fromisoformat`` on purpose: that
@@ -71,6 +90,8 @@ def did_from_private_key(sk_bytes: bytes) -> str:
 
 
 def _pubkey_from_did(did_key: str) -> Ed25519PublicKey:
+    if len(did_key) > _MAX_ISSUER_CHARS:
+        raise ValueError("did:key is longer than any Ed25519 did:key")
     if not did_key.startswith("did:key:z"):
         raise ValueError(f"unsupported DID method: {did_key!r}")
     decoded = base58.b58decode(did_key[len("did:key:z") :])
@@ -84,6 +105,33 @@ def _canonical_bytes_for_signing(vc: dict[str, Any]) -> bytes:
     return bytes(jcs.canonicalize({k: v for k, v in vc.items() if k != "proof"}))
 
 
+def _canonical_for(vc: dict[str, Any]) -> Callable[[dict[str, Any]], bytes]:
+    """``container -> bytes``: the JCS bytes of ``vc`` without ``proof`` and with
+    ``container`` at the extension point (the post-quantum signing input's ``C``)."""
+
+    def canonical_for(container: dict[str, Any]) -> bytes:
+        body = {k: v for k, v in vc.items() if k != "proof"}
+        body[PQ_EXTENSION_KEY] = container
+        return bytes(jcs.canonicalize(body))
+
+    return canonical_for
+
+
+def pq_signing_input(vc: dict[str, Any]) -> bytes:
+    """The exact bytes the ML-DSA key(s) of a hybrid credential sign.
+
+    ``b"sm-signing/hybrid/v1\x00"`` followed by the JCS bytes of ``vc`` without
+    ``proof`` and with every container entry's ``sig`` removed. Provided for
+    implementers in other languages and for test vectors. Raises ``ValueError``
+    when ``vc`` carries no container, and :class:`sm_parc.PQUnavailableError`
+    without the ``pq`` extra.
+    """
+    present, container = _pq.find_container(vc)
+    if not present or not isinstance(container, dict):
+        raise ValueError(f"credential has no {PQ_EXTENSION_KEY!r} container")
+    return _pq.signing_input(container, _canonical_for(vc))
+
+
 def build_reputation_credential(
     *,
     ledger: dict[str, Any],
@@ -93,6 +141,8 @@ def build_reputation_credential(
     valid_until: str,
     credential_id: str | None = None,
     ledger_uri: str | None = None,
+    pq_signer: Signer | Sequence[Signer] | None = None,
+    include_pq_pub: bool = True,
 ) -> dict[str, Any]:
     """Build + sign a ReputationCredential over ``ledger``.
 
@@ -119,7 +169,20 @@ def build_reputation_credential(
     wall-clock) and ``valid_from`` MUST NOT be after ``valid_until``; anything else
     raises ``ValueError`` here rather than minting a credential every gate rejects as
     ``malformed``.
+
+    ``pq_signer`` (one ML-DSA ``sm_signing.Signer`` or several, from the ``pq``
+    extra) makes the credential a **hybrid** credential: the ML-DSA key(s) sign the
+    credential first, the container is stored under the top-level member
+    ``"stellarminds.ai.hybrid_signatures"``, and the Ed25519 proof is then computed
+    exactly as before over a body that includes the container (``SPEC.md`` §3.4).
+    ``include_pq_pub=False`` leaves the ML-DSA public key out of the container (it
+    is 1,952 bytes for ML-DSA-65); a verifier then needs a key resolver or a pin.
+    Without ``pq_signer`` the credential is byte-for-byte what it always was.
+    Raises :class:`sm_parc.PQUnavailableError` when ``pq_signer`` is given and the
+    ``pq`` extra is not installed.
     """
+    if not isinstance(include_pq_pub, bool):
+        raise ValueError("include_pq_pub must be a bool")
     if credential_id is None:
         credential_id = f"urn:uuid:{uuid.uuid4()}"
     elif not credential_id:
@@ -159,6 +222,13 @@ def build_reputation_credential(
         "validUntil": valid_until,
         "credentialSubject": subject,
     }
+    if pq_signer is not None:
+        # Nested order (sm-signing/hybrid/v1): the ML-DSA keys sign the body with
+        # the container's sig members absent; the Ed25519 proof below then covers
+        # the completed container.
+        vc[PQ_EXTENSION_KEY] = _pq.sign_container(
+            pq_signer, _canonical_for(vc), include_pub=include_pq_pub
+        )
     sig = Ed25519PrivateKey.from_private_bytes(issuer_sk).sign(_canonical_bytes_for_signing(vc))
     vc["proof"] = {
         "type": PROOF_TYPE,
@@ -168,29 +238,285 @@ def build_reputation_credential(
     return vc
 
 
-def verify_credential_proof(vc: dict[str, Any]) -> bool:
-    """True iff the VC's Ed25519 proof verifies under its ``issuer`` did:key over
-    the JCS-canonical VC sans-``proof``."""
+@dataclass(frozen=True)
+class CredentialVerifyResult:
+    """What :func:`verify_credential` established about a credential's signatures.
+
+    ``ok`` is the decision under the post-quantum policy. The other fields say what
+    was actually established and are independent of each other: ``ok=True`` with
+    ``pq_status="not-checked"`` means the credential rests on its Ed25519 proof
+    alone, and :attr:`pq_reason` says why.
+    """
+
+    ok: bool
+    #: ``signature`` (the Ed25519 proof failed) | ``pq_signature`` (the
+    #: post-quantum policy rejected the credential) | ``verified``.
+    stage: str
+    detail: str
+    #: The Ed25519 proof verified under ``issuer``.
+    classical_ok: bool = False
+    #: The credential carries the ``stellarminds.ai.hybrid_signatures`` member.
+    pq_present: bool = False
+    #: ``verified`` / ``failed`` / ``not-checked``. Never collapse ``not-checked``
+    #: into success: see :attr:`pq_verified`.
+    pq_status: str = _pq.PQ_NOT_CHECKED
+    #: Why ``pq_status`` is what it is (``verified``, ``no-container``,
+    #: ``backend-unavailable``, ``key-unavailable``, ``key-untrusted``,
+    #: ``bad-signature``, ``kid-mismatch``, ``unknown-alg``,
+    #: ``malformed-container``, ``binding-mismatch``, ...). ``not-evaluated`` when
+    #: the Ed25519 proof failed first.
+    pq_reason: str = _pq.PQ_NOT_EVALUATED
+    pq_detail: str = ""
+    #: ``resolver`` / ``pinned`` / ``inline``: where the ML-DSA key behind
+    #: ``pq_status`` came from. ``inline`` means only the credential vouches for it.
+    pq_key_source: str | None = None
+    #: The binding store held a pin for the issuer, so a verified signature from
+    #: the pinned key was required.
+    pq_pin_required: bool = False
+
+    @property
+    def pq_verified(self) -> bool | None:
+        """``True`` verified, ``False`` failed, ``None`` not checked."""
+        if self.pq_status == _pq.PQ_VERIFIED:
+            return True
+        if self.pq_status == _pq.PQ_FAILED:
+            return False
+        return None
+
+
+def _check_pq_args(
+    pq_policy: object,
+    pq_key_resolver: object,
+    pq_binding_store: object,
+    pq_trust_inline_pub: object,
+    pq_pin_new: object,
+) -> None:
+    """Refuse a mistake in the call itself (never a property of the credential)."""
+    _pq.check_policy(pq_policy)
+    for name, value in (("pq_trust_inline_pub", pq_trust_inline_pub), ("pq_pin_new", pq_pin_new)):
+        if not isinstance(value, bool):
+            raise ValueError(f"{name} must be a bool")
+    if pq_pin_new and pq_binding_store is None:
+        raise ValueError("pq_pin_new needs pq_binding_store: there is nowhere to pin a key")
+    if pq_policy == "classical":
+        for name, value in (
+            ("pq_key_resolver", pq_key_resolver),
+            ("pq_binding_store", pq_binding_store),
+            ("pq_trust_inline_pub", pq_trust_inline_pub),
+            ("pq_pin_new", pq_pin_new),
+        ):
+            if value not in (None, False):
+                raise ValueError(f"{name} has no effect under pq_policy='classical'")
+    if pq_key_resolver is not None and not callable(pq_key_resolver):
+        raise ValueError(
+            "pq_key_resolver must be callable: (issuer, alg, kid) -> public key bytes or None"
+        )
+    if pq_binding_store is not None and not (
+        callable(getattr(pq_binding_store, "get", None))
+        and callable(getattr(pq_binding_store, "pin", None))
+    ):
+        raise ValueError(
+            "pq_binding_store must provide get(subject) and pin(subject, alg, kid, *, pub=None)"
+        )
+
+
+@dataclass
+class PQOptions:
+    """The post-quantum settings of one verification, carried to every check in it.
+
+    Built once per call by :meth:`of`; every path that verifies a credential signature
+    (the proof check, both admission gates) receives the same instance, so no path
+    falls back to defaults. With ``pq_pin_new`` the store is wrapped in a
+    :class:`sm_parc.pq.PinStage` and nothing is written until :meth:`commit`.
+    """
+
+    policy: str = "auto"
+    resolver: PQKeyResolver | None = None
+    store: BindingStore | None = None
+    trust_inline_pub: bool = False
+    stage: _pq.PinStage | None = None
+
+    @classmethod
+    def of(
+        cls,
+        *,
+        pq_policy: str = "auto",
+        pq_key_resolver: PQKeyResolver | None = None,
+        pq_binding_store: BindingStore | None = None,
+        pq_trust_inline_pub: bool = False,
+        pq_pin_new: bool = False,
+    ) -> PQOptions:
+        _check_pq_args(
+            pq_policy, pq_key_resolver, pq_binding_store, pq_trust_inline_pub, pq_pin_new
+        )
+        stage = (
+            _pq.PinStage(pq_binding_store) if pq_pin_new and pq_binding_store is not None else None
+        )
+        store: Any = stage if stage is not None else pq_binding_store
+        return cls(pq_policy, pq_key_resolver, store, pq_trust_inline_pub, stage)
+
+    def commit(self) -> str | None:
+        """Write staged pins (call only after every check accepted). ``None`` = ok."""
+        if self.stage is None or not self.stage.pending:
+            return None
+        return self.stage.commit()
+
+    def discard(self) -> None:
+        if self.stage is not None:
+            self.stage.discard()
+
+
+def _classical(vc: object) -> tuple[bool, str]:
+    """The Ed25519 proof check, exactly as sm-parc 0.3.0 made it (plus input bounds)."""
+    if not isinstance(vc, dict):
+        return False, "credential is not a JSON object"
     proof = vc.get("proof")
     issuer = vc.get("issuer")
     if not isinstance(proof, dict) or not isinstance(issuer, str):
-        return False
+        return False, "credential has no proof object or no issuer string"
     proof_value = proof.get("proofValue")
     if not isinstance(proof_value, str):
-        return False
+        return False, "proof.proofValue is not a string"
+    if len(proof_value) > _MAX_PROOF_VALUE_CHARS:
+        return False, "proof.proofValue is longer than any Ed25519 signature"
     try:
         pubkey = _pubkey_from_did(issuer)
         pubkey.verify(base64.b64decode(proof_value), _canonical_bytes_for_signing(vc))
     except (InvalidSignature, ValueError):
-        return False
+        return False, "credential proof does not verify"
     except Exception:
-        return False
-    return True
+        return False, "credential proof does not verify"
+    return True, "credential proof verifies"
+
+
+def _verify(vc: object, opts: PQOptions) -> CredentialVerifyResult:
+    """Ed25519 proof, then the post-quantum policy. Writes no pin (see ``commit``)."""
+    classical_ok, detail = _classical(vc)
+    present, container = _pq.find_container(vc)
+    if not classical_ok:
+        return CredentialVerifyResult(False, "signature", detail, pq_present=present)
+    assert isinstance(vc, dict)  # _classical accepted it
+    checked = _pq.check(
+        present,
+        container,
+        _canonical_for(vc),
+        policy=opts.policy,
+        resolver=opts.resolver,
+        binding_store=opts.store,
+        subject=vc["issuer"],
+        trust_inline_pub=opts.trust_inline_pub,
+        pin_new=opts.stage is not None,
+    )
+    return CredentialVerifyResult(
+        checked.accepted,
+        "verified" if checked.accepted else "pq_signature",
+        detail if checked.accepted else checked.detail,
+        classical_ok=True,
+        pq_present=checked.present,
+        pq_status=checked.status,
+        pq_reason=checked.reason,
+        pq_detail=checked.detail,
+        pq_key_source=checked.key_source,
+        pq_pin_required=checked.pin_required,
+    )
+
+
+def pin_conflict(result: CredentialVerifyResult, conflict: str) -> CredentialVerifyResult:
+    """``result`` turned into a rejection because its staged pin lost a race."""
+    return replace(
+        result,
+        ok=False,
+        stage="pq_signature",
+        detail=conflict,
+        pq_status=_pq.PQ_FAILED,
+        pq_reason="binding-mismatch",
+        pq_detail=conflict,
+        pq_key_source=None,
+    )
+
+
+def verify_credential(
+    vc: dict[str, Any],
+    *,
+    pq_policy: str = "auto",
+    pq_key_resolver: PQKeyResolver | None = None,
+    pq_binding_store: BindingStore | None = None,
+    pq_trust_inline_pub: bool = False,
+    pq_pin_new: bool = False,
+) -> CredentialVerifyResult:
+    """Verify the credential's Ed25519 proof under its ``issuer`` did:key, then what
+    its optional post-quantum container must establish under ``pq_policy``.
+
+    * ``"classical"`` — the container is ignored (sm-parc 0.3.0 behaviour).
+    * ``"auto"`` (default) — the Ed25519 proof must verify. A container that can be
+      checked (``pq`` extra installed and a key available) must verify; a wrong
+      signature, a ``kid`` that does not match the key, an unknown ``alg`` or a
+      malformed container rejects (stage ``pq_signature``). One that cannot be
+      checked is accepted on the Ed25519 proof with ``pq_status="not-checked"``
+      and the reason. A key from the credential's own ``pub`` counts here and is
+      reported as ``pq_key_source="inline"``.
+    * ``"pq-required"`` — a container must be present and an entry must verify
+      under a key the verifier trusts for this issuer: one ``pq_key_resolver``
+      returned or the one pinned for the issuer in ``pq_binding_store``. Missing
+      container, missing extra, missing key and a key only the credential vouches
+      for all reject. Fail closed.
+
+    ``pq_key_resolver(issuer, alg, kid)`` is asked for every entry with the
+    credential's ``issuer``; its key wins over ``pub``. ``pq_binding_store`` is read
+    under the ``issuer``; a pin makes ``auto`` as strict as ``pq-required`` for that
+    issuer. ``pq_trust_inline_pub=True`` lets a key from ``pub`` alone satisfy
+    ``pq-required`` (trust on first use). ``pq_pin_new=True`` pins the issuer's key
+    once the credential is accepted, and only then.
+
+    Never raises for a bad credential. An unknown policy, a non-``bool`` switch,
+    ``pq_pin_new`` without a store, or a resolver/store argument under
+    ``"classical"`` raise ``ValueError``: they are mistakes in the call.
+    """
+    opts = PQOptions.of(
+        pq_policy=pq_policy,
+        pq_key_resolver=pq_key_resolver,
+        pq_binding_store=pq_binding_store,
+        pq_trust_inline_pub=pq_trust_inline_pub,
+        pq_pin_new=pq_pin_new,
+    )
+    result = _verify(vc, opts)
+    if not result.ok:
+        opts.discard()
+        return result
+    conflict = opts.commit()
+    return result if conflict is None else pin_conflict(result, conflict)
+
+
+def verify_credential_proof(
+    vc: dict[str, Any],
+    *,
+    pq_policy: str = "auto",
+    pq_key_resolver: PQKeyResolver | None = None,
+    pq_binding_store: BindingStore | None = None,
+    pq_trust_inline_pub: bool = False,
+    pq_pin_new: bool = False,
+) -> bool:
+    """True iff the VC's Ed25519 proof verifies under its ``issuer`` did:key over
+    the JCS-canonical VC sans-``proof`` AND the optional post-quantum container is
+    acceptable under ``pq_policy`` (default ``"auto"``; see :func:`verify_credential`,
+    which also says *what* was verified)."""
+    return verify_credential(
+        vc,
+        pq_policy=pq_policy,
+        pq_key_resolver=pq_key_resolver,
+        pq_binding_store=pq_binding_store,
+        pq_trust_inline_pub=pq_trust_inline_pub,
+        pq_pin_new=pq_pin_new,
+    ).ok
 
 
 __all__ = [
+    "CredentialVerifyResult",
+    "PQOptions",
     "build_reputation_credential",
     "did_from_private_key",
     "parse_rfc3339_instant",
+    "pq_signing_input",
+    "verify_credential",
     "verify_credential_proof",
 ]

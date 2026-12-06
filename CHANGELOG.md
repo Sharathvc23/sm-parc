@@ -4,6 +4,74 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] — Unreleased
+
+Optional post-quantum signatures on reputation credentials. Additive: a credential
+issued without a post-quantum signer is byte-for-byte what 0.3.0 produced, and the
+gate API only gains optional keyword arguments. See the README ("Upgrading from 0.3.x
+to 0.4.0") and `SPEC.md` §3.4.
+
+### Added
+- **Hybrid signatures** (`sm-signing/hybrid/v1`). `build_reputation_credential(...,
+  pq_signer=..., include_pq_pub=True)` adds one or more ML-DSA (FIPS 204) signatures in
+  a top-level credential member `"stellarminds.ai.hybrid_signatures"` (`{"v": 1,
+  "signatures": [{"alg", "kid", "sig", "pub"?}]}`). Nested order: the ML-DSA keys sign
+  `sm-signing/hybrid/v1 || 0x00 || JCS(credential without proof, entries without sig)`,
+  then the Ed25519 proof is computed as before over a body that includes the container.
+- **`verify_credential(...)`** returning `CredentialVerifyResult`: `ok`, `stage`
+  (`signature` / `pq_signature` / `verified`), `classical_ok`, and separately
+  `pq_present`, `pq_status` (`verified` / `failed` / `not-checked`), `pq_reason`,
+  `pq_detail`, `pq_key_source` (`resolver` / `pinned` / `inline`), `pq_pin_required`.
+- **Verifier options** on `verify_credential`, `verify_credential_proof`, `admit` and
+  `admit_over_published_ledger`: `pq_policy` (`classical` / `auto` default /
+  `pq-required`), `pq_key_resolver(issuer, alg, kid)` (asked with the credential's own
+  `issuer`; a key is trusted only for the issuer it was registered for),
+  `pq_binding_store`, `pq_trust_inline_pub`, `pq_pin_new`. Both gates evaluate the same
+  options and report the post-quantum outcome on every `AdmissionResult` (new fields,
+  excluded from equality). New rejection stage `pq_signature`.
+- **Pin last.** With `pq_pin_new`, a pin is staged and written only after every check
+  has accepted: for `verify_credential` after both signatures, for the gates only when
+  the agent is admitted. A rejected credential never leaves a pin; a pin lost to a
+  concurrent writer turns the result into a `binding-mismatch` rejection.
+- `pq_signing_input`, `pq_available`, `PQUnavailableError`, `PQ_EXTENSION_KEY`,
+  `PQ_PROFILE`, `PQ_POLICIES` and the status / key-source constants; module `sm_parc.pq`.
+- **Optional extra `pq`** = `sm-signing[pq]>=0.3.1`. `sm_parc` imports it lazily; without
+  it the library behaves as before, a container is `not-checked` /
+  `backend-unavailable` under `auto` and rejected under `pq-required`, and issuing with
+  `pq_signer` raises `PQUnavailableError`.
+- **Stored vectors.** `vectors/parc/0.1-pq-signatures/` — ten credentials (hybrid with
+  and without `pub`, tampered ML-DSA signature, `kid` mismatch, unknown `alg`, malformed
+  container, no container, stripped container, a key trusted for another issuer,
+  pointer mode), each with the expected verdict under six verifier configurations and
+  the verdict of the released 0.3.0. `vectors/parc/0.1/legacy-01-inline.json` — a
+  credential without the container whose bytes 0.4.0 reproduces exactly.
+  `scripts/gen_pq_vectors.py` regenerates or `--check`s them.
+- Tests: `tests/test_pq_credential.py`, `tests/test_pq_admission.py`,
+  `tests/test_pq_absent.py`, `tests/test_pq_vectors.py`, `tests/test_hostile_input.py`,
+  and `tests/verifier_0_3_0.py` (the 0.3.0 proof check, frozen).
+
+### Security
+- **The gate raised on hostile ledgers.** A presented or fetched ledger with a
+  non-object receipt, an `issued_at` that cannot be ordered or a value JCS cannot encode
+  raised out of `admit` / `admit_over_published_ledger`, as did an `is_valid` that
+  raised. These are now `malformed` rejections. Errors from the caller's `fetch` still
+  propagate.
+- **`verify_credential_proof` raised on a non-object credential.** It now returns
+  `False`. `issuer` (over 64 characters) and `proof.proofValue` (over 256) are bounded
+  before they are decoded.
+
+### Changed
+- **`verify_credential_proof` applies `pq_policy="auto"` by default.** No change for a
+  credential without the container; a hybrid credential whose ML-DSA signature can be
+  checked and is wrong is rejected. `pq_policy="classical"` restores 0.3.0 behaviour.
+- CI installs the `pq` extra, fails (rather than skips) the post-quantum tests if it is
+  missing (`SM_PARC_REQUIRE_PQ=1`), and runs the suite a second time with `sm-signing`
+  uninstalled.
+
+### Release
+- `publish.yml` publishes on a pushed `v*` tag or a manual run. Merging a version bump
+  does not publish anything by itself.
+
 ## [0.3.0] — 2026-11-11
 
 Security release from the 2026-11 audit. **Breaking**: `admit` and

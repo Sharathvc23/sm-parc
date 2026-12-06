@@ -61,6 +61,8 @@ trust an attested number) — but it can only sever what is *in* that ledger.
 | **Sybil forgery with anchors unset** | ✅ tested (warning) | `required_anchors` is the defence; when empty the gate reports `warnings: ["anchor_check_disabled"]` on every result (0.3.0) rather than silently admitting on arithmetic alone | **The default policy is unsafe for production**: with no anchors, three fresh dids forge a recompute-clean credential. The warning is informational by design (scores are never altered); operators MUST set anchors |
 | **Verifier exhaustion (oversized ledger)** | ✅ tested | `max_ledger_receipts` → `ledger_too_large` BEFORE any hashing or severance, in **both** modes since 0.3.0 (inline was unbounded before) | The bound is the verifier's to set per its compute budget |
 | **Malformed facet** | ✅ tested | A non-numeric score, a naive timestamp or a non-object subject is a `malformed` rejection, never an exception out of the gate (0.3.0) | — |
+| **Hostile ledger shape** | ✅ tested | A presented or fetched ledger with a non-object receipt, an unorderable `issued_at` or a value JCS cannot encode is a `malformed` rejection (0.4.0); before, it raised out of the gate. Identifier text (`issuer`, `proofValue`) is length-bounded before it is decoded | The caller's own `fetch` errors still propagate: a transport failure is not a property of the credential |
+| **Ed25519 broken (quantum or otherwise), long-lived credential forged** | ✅ tested (vectors) | **Optional hybrid signatures** (0.4.0, `SPEC.md` §3.4): an issuer adds an ML-DSA (FIPS 204) signature inside the signed body; under `pq_policy="pq-required"` with a key resolver or a pin, the gate admits only a credential whose ML-DSA signature verifies under a key the verifier trusts **for that issuer** (a key trusted for issuer A never verifies issuer B) | **`auto` (the default) does not resist this attacker**: who can forge Ed25519 can strip the container and re-sign, or swap in a key of their own (`pq_key_source = inline`). A 0.3.0 verifier ignores the container entirely. A key binding is only as good as the record of it made **before** Ed25519 fell, so verifiers must pin or log issuer keys early. Receipts inside the ledger are separate objects verified by the caller's `is_valid`; PARC does not apply its post-quantum policy to them |
 | **LLM steganographic collusion** | ❌ not shown | None — known open problem | Research-level; flagged for the whitepaper, not claimed here |
 
 ## What the demos prove (precisely)
@@ -121,6 +123,11 @@ the residual, demonstrated rather than asserted.
   every edge), so it stays the issuer's signed value — a verifier MUST NOT recompute or
   adjust it from a disclosed subset. Revealing 3 honest receipts does not launder a
   severed score. The two are deliberately separate layers (`SPEC.md` §3.2).
+- **Post-quantum signatures are not exercised by the demos.** They are specified
+  (`SPEC.md` §3.4) and tested (`tests/test_pq_*.py`, ten stored vectors in
+  `vectors/parc/0.1-pq-signatures/` with the verdict of the released 0.3.0 for each).
+  They protect only a verifier that runs `pq-required` with a resolver or a pin;
+  `auto` reports, it does not resist.
 - Freshness, revocation, presenter binding and multi-dimensional policy are specified
   and tested (`tests/test_parc.py`, `tests/test_end_to_end_real_verifier.py` — the latter
   on real sm-arp receipts under the real `verify_receipt`) but not exercised in the demo
