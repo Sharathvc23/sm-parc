@@ -1,0 +1,118 @@
+{
+  "description": "A credential made WITHOUT a post-quantum signer. Rebuilding it with the same inputs must give these exact bytes (default output unchanged since 0.3.0).",
+  "inputs": {
+    "issuer_sk_hex": "550f382dbac901c8068e2508511b8be2470707a530e95f5435f614aa797c3c82",
+    "valid_from": "2026-06-07T00:00:00Z",
+    "valid_until": "2026-07-07T00:00:00Z",
+    "credential_id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+  },
+  "ledger": {
+    "subject": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+    "scoring_method": "nanda-rep/0.2",
+    "behavioral_merkle_root": "sha256:6f7b03dfa92c2b38077f5fd161b8169875ee3f63e466e2cd0f3b8e39ef8f4796",
+    "reputation_score": 15.0,
+    "validity_rate": 1.0,
+    "receipt_count": 3,
+    "as_of": "2026-06-07T00:00:00Z",
+    "receipts": [
+      {
+        "version": "arp/0.1",
+        "receipt_id": "00000000-2222-4222-8222-222222222222",
+        "issuer_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "principal_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "issued_at": "2026-06-07T00:00:00Z",
+        "action": {
+          "category": "purchase",
+          "human_summary": "stationery order 0",
+          "outcome": "completed",
+          "counterparty_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd"
+        },
+        "signature": "AA==",
+        "evidence": {
+          "witness_signatures": [
+            {
+              "witness_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd",
+              "signature": "j/dh65J5H0oxin0+1ylWncfM1loTi3Gx/NTOKDCbfhufQkV9NtkKZfcD/3JCKjb8Hn28CTDv71hdRDOfmuhVCQ=="
+            }
+          ]
+        }
+      },
+      {
+        "version": "arp/0.1",
+        "receipt_id": "00000001-2222-4222-8222-222222222222",
+        "issuer_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "principal_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "issued_at": "2026-06-07T00:00:01Z",
+        "action": {
+          "category": "purchase",
+          "human_summary": "stationery order 1",
+          "outcome": "completed",
+          "counterparty_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd"
+        },
+        "signature": "AA==",
+        "evidence": {
+          "witness_signatures": [
+            {
+              "witness_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd",
+              "signature": "Ndi4b2BhzYjzCbFeI4uPs9XSrv07n2PsPxUATH38O/W1BA1pfmeaJPqALY84YZTZ5JcKQlnGrO0rzDjhUPxKAQ=="
+            }
+          ]
+        }
+      },
+      {
+        "version": "arp/0.1",
+        "receipt_id": "00000002-2222-4222-8222-222222222222",
+        "issuer_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "principal_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "issued_at": "2026-06-07T00:00:02Z",
+        "action": {
+          "category": "purchase",
+          "human_summary": "stationery order 2",
+          "outcome": "completed",
+          "counterparty_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd"
+        },
+        "signature": "AA==",
+        "evidence": {
+          "witness_signatures": [
+            {
+              "witness_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd",
+              "signature": "fspEVFZQU46fTHvh6ffCOTlgZa50GUIHneRjlGEL3s4AgGFz3g3DH+zfWNONLNAXQ3VP6jL3EJFuQLkS2M+MCA=="
+            }
+          ]
+        }
+      }
+    ],
+    "corroboration_rate": 1.0
+  },
+  "credential": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://stellarminds.ai/contexts/parc/v0.1"
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+    "type": [
+      "VerifiableCredential",
+      "ReputationCredential"
+    ],
+    "issuer": "did:key:z6MkfrWL8w4ERLG2JXLh1MtUZBYFkeqAjt5uAQRQkDGRPNH1",
+    "validFrom": "2026-06-07T00:00:00Z",
+    "validUntil": "2026-07-07T00:00:00Z",
+    "credentialSubject": {
+      "id": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+      "behavioral_merkle_root": "sha256:6f7b03dfa92c2b38077f5fd161b8169875ee3f63e466e2cd0f3b8e39ef8f4796",
+      "scoring_method": "nanda-rep/0.2",
+      "reputation_score": 15.0,
+      "validity_rate": 1.0,
+      "receipt_count": 3,
+      "as_of": "2026-06-07T00:00:00Z",
+      "corroboration_rate": 1.0
+    },
+    "proof": {
+      "type": "Ed25519Signature2020",
+      "verificationMethod": "did:key:z6MkfrWL8w4ERLG2JXLh1MtUZBYFkeqAjt5uAQRQkDGRPNH1",
+      "proofValue": "76wXcJOXC55Uk61a6Jm86h6VCK40zSgnT3Ge4dJ2h1YVKwag/1fsvR8ZMwvzpBp/PmjuvI+Y8bW8h7rjxFjrAQ=="
+    }
+  },
+  "credential_jcs_sha256": "029aca94d597830e2c21e5eb4ad1324a563f57413112513a40d3ba65a9af9c89",
+  "proof_value": "76wXcJOXC55Uk61a6Jm86h6VCK40zSgnT3Ge4dJ2h1YVKwag/1fsvR8ZMwvzpBp/PmjuvI+Y8bW8h7rjxFjrAQ=="
+}

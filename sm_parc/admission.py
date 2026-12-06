@@ -31,6 +31,16 @@ that mutually co-signs its own receipts is severed to a score of ~0, so its
 credential FAILS the gate at the threshold. The un-corroborated ``nanda-rep/0.1``
 score has no such defence, so the gate refuses to admit on it.
 
+After step 2 the gate applies the optional post-quantum signatures (``SPEC.md``
+§3.4): both gates take ``pq_policy`` (default ``auto``),
+``pq_key_resolver(issuer, alg, kid)``, ``pq_binding_store``, ``pq_trust_inline_pub``
+and ``pq_pin_new``, and report the post-quantum outcome on every result
+(``pq_present`` / ``pq_status`` / ``pq_reason`` / ``pq_key_source``) separately from
+the decision. A pin requested with ``pq_pin_new`` is written only after the agent is
+admitted, and never for a key only the credential's own ``pub`` vouches for unless
+``pq_trust_inline_pub=True``. A binding store that raises is a rejection
+(``pq_signature`` / ``store-error``), not an exception.
+
 Step 6-7 recomputation is ``sm_arp.vrp``. Receipts' validity is supplied by the
 caller as ``is_valid`` (normally the ARP verifier, ``sm_arp.verify_receipt``).
 ``now`` defaults to the UTC wall clock and is injectable for tests.
@@ -42,7 +52,7 @@ import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sm_arp.vrp import (
     DEFAULT_CATEGORY_WEIGHTS,
@@ -55,7 +65,18 @@ from sm_arp.vrp import (
     validity_rate,
 )
 
-from .credential import parse_rfc3339_instant, verify_credential_proof
+from . import pq as _pq
+from .credential import (
+    CredentialVerifyResult,
+    PQOptions,
+    _verify,
+    parse_rfc3339_instant,
+    pin_conflict,
+)
+from .pq import PQKeyResolver
+
+if TYPE_CHECKING:
+    from sm_signing import BindingStore
 
 IsValid = Callable[[dict[str, Any]], bool]
 Fetch = Callable[[str], dict[str, Any]]
@@ -108,15 +129,34 @@ class AdmissionPolicy:
 @dataclass
 class AdmissionResult:
     ok: bool
-    # signature | untrusted_issuer | missing_id | revoked | malformed | not_yet_valid |
-    # stale | presenter_mismatch | scoring_method_unsupported | wrong_mode |
-    # ledger_too_large | count_mismatch | ledger_subject_mismatch | root_mismatch |
-    # anchor_absent | score_mismatch | below_threshold | admitted
+    # signature | pq_signature | untrusted_issuer | missing_id | revoked | malformed |
+    # not_yet_valid | stale | presenter_mismatch | scoring_method_unsupported |
+    # wrong_mode | ledger_too_large | count_mismatch | ledger_subject_mismatch |
+    # root_mismatch | anchor_absent | score_mismatch | below_threshold | admitted
     stage: str
     detail: str
     # Policy warnings — defences the policy left disabled (see
     # ``WARNING_ANCHOR_CHECK_DISABLED``). Informational: never changes ``ok``.
     warnings: list[str] = field(default_factory=list)
+    # The credential's post-quantum signatures (SPEC §3.4), reported separately from
+    # the decision. ``ok=True`` with ``pq_status="not-checked"`` means the credential
+    # was admitted on its Ed25519 proof alone; ``pq_reason`` says why. Excluded from
+    # equality so results compare as they did before 0.4.0.
+    pq_present: bool = field(default=False, compare=False)
+    pq_status: str = field(default=_pq.PQ_NOT_CHECKED, compare=False)
+    pq_reason: str = field(default=_pq.PQ_NOT_EVALUATED, compare=False)
+    pq_detail: str = field(default="", compare=False)
+    pq_key_source: str | None = field(default=None, compare=False)
+    pq_pin_required: bool = field(default=False, compare=False)
+
+    @property
+    def pq_verified(self) -> bool | None:
+        """``True`` verified, ``False`` failed, ``None`` not checked."""
+        if self.pq_status == _pq.PQ_VERIFIED:
+            return True
+        if self.pq_status == _pq.PQ_FAILED:
+            return False
+        return None
 
     @classmethod
     def admitted(cls) -> AdmissionResult:
@@ -154,22 +194,28 @@ def _check_envelope(
     policy: AdmissionPolicy,
     presenter_did: str,
     now: str | datetime | None,
+    signatures: CredentialVerifyResult,
 ) -> AdmissionResult | None:
-    """Shared envelope checks for both admission modes: proof, trusted issuer,
-    mandatory id + revocation, validity window (as instants), presenter binding,
-    facet well-formedness, and the required scoring method.
+    """Shared envelope checks for both admission modes: Ed25519 proof, trusted
+    issuer, then the post-quantum policy (all three already evaluated into
+    ``signatures``, in that order), mandatory id + revocation, validity window (as
+    instants), presenter binding, facet well-formedness, and the required scoring
+    method.
 
     Returns the failing :class:`AdmissionResult`, or ``None`` if the envelope is
     sound (in which case the caller proceeds to its mode-specific recomputation).
     """
-    if not verify_credential_proof(vc):
+    if not signatures.classical_ok:
         return AdmissionResult(False, "signature", "credential proof does not verify")
-
+    # The issuer is checked before the post-quantum policy (``_verify`` stops there),
+    # so an untrusted issuer never reaches the key resolver or the binding store.
     issuer = vc.get("issuer", "")
-    if issuer not in policy.trusted_issuers:
+    if signatures.stage == "untrusted_issuer" or issuer not in policy.trusted_issuers:
         return AdmissionResult(
             False, "untrusted_issuer", f"issuer {issuer} not in policy.trusted_issuers"
         )
+    if not signatures.ok:
+        return AdmissionResult(False, "pq_signature", signatures.detail)
 
     # Revocation is keyed on vc.id. A credential without one can never be revoked, so
     # the gate refuses it outright rather than admitting an unrevocable credential.
@@ -285,6 +331,52 @@ def _with_warnings(result: AdmissionResult, policy: AdmissionPolicy) -> Admissio
     return result
 
 
+def _finish(
+    result: AdmissionResult,
+    signatures: CredentialVerifyResult,
+    opts: PQOptions,
+    policy: AdmissionPolicy,
+) -> AdmissionResult:
+    """Attach the post-quantum report and the warnings; write a staged pin LAST.
+
+    A pin requested with ``pq_pin_new`` is written only when the agent is admitted,
+    i.e. after every check of the gate has passed. A rejection at any stage drops it.
+    """
+    if result.ok:
+        refusal = opts.commit()
+        if refusal is not None:
+            signatures = pin_conflict(signatures, refusal)
+            result = AdmissionResult(False, "pq_signature", refusal.detail)
+    else:
+        opts.discard()
+    result.pq_present = signatures.pq_present
+    result.pq_status = signatures.pq_status
+    result.pq_reason = signatures.pq_reason
+    result.pq_detail = signatures.pq_detail
+    result.pq_key_source = signatures.pq_key_source
+    result.pq_pin_required = signatures.pq_pin_required
+    return _with_warnings(result, policy)
+
+
+def _guarded(run: Callable[[], AdmissionResult]) -> AdmissionResult:
+    """Run the ledger recomputation; hostile ledger data is a rejection, not a crash.
+
+    The presented or fetched ledger is the sender's data. A receipt that is not an
+    object is ``malformed`` before anything is hashed; anything else the
+    recomputation cannot process (a non-sortable ``issued_at``, a value JCS cannot
+    encode, a graph nested past the interpreter's limit) is ``malformed`` too. The
+    caller's own ``is_valid`` raising is caught the same way: a check that failed
+    to run is not a check that passed. ``fetch`` is called outside this guard, so a
+    transport error still reaches the caller.
+    """
+    try:
+        return run()
+    except Exception as exc:  # the gate must reject, never raise
+        return AdmissionResult(
+            False, "malformed", f"ledger could not be processed ({type(exc).__name__})"
+        )
+
+
 def admit(
     vc: dict[str, Any],
     *,
@@ -293,6 +385,11 @@ def admit(
     ledger: dict[str, Any] | None = None,
     is_valid: IsValid | None = None,
     now: str | datetime | None = None,
+    pq_policy: str = "auto",
+    pq_key_resolver: PQKeyResolver | None = None,
+    pq_binding_store: BindingStore | None = None,
+    pq_trust_inline_pub: bool = False,
+    pq_pin_new: bool = False,
 ) -> AdmissionResult:
     """Decide admission for ``vc`` under ``policy`` (INLINE, self-contained mode).
 
@@ -319,18 +416,40 @@ def admit(
 
     Every result carries ``warnings`` naming the defences the policy left disabled —
     notably ``anchor_check_disabled`` when ``required_anchors`` is empty.
+
+    The ``pq_*`` arguments are those of :func:`sm_parc.verify_credential` and apply
+    to the credential's optional post-quantum signatures right after the trusted-
+    issuer check: a rejection there is stage ``pq_signature`` (``signature`` stays the
+    Ed25519 proof). Every result reports ``pq_present`` / ``pq_status`` /
+    ``pq_reason`` / ``pq_key_source``; ``ok=True`` with ``pq_status="not-checked"``
+    means the credential was admitted on its Ed25519 proof alone. ``pq_key_resolver``
+    is called as ``(issuer, alg, kid)`` with the credential's ``issuer``, and only for
+    an issuer in ``policy.trusted_issuers``. A pin requested with ``pq_pin_new`` is
+    written only if the agent is admitted, and only for a key from the resolver (or
+    an inline key with ``pq_trust_inline_pub=True``).
+
+    Errors: the gate never raises for a bad credential or ledger. A binding store
+    that raises gives ``pq_signature`` / ``pq_reason="store-error"``. Only an
+    exception from the caller's own ``fetch`` (pointer mode) propagates.
     """
-    return _with_warnings(
-        _admit_inline(
-            vc,
-            policy=policy,
-            presenter_did=presenter_did,
-            ledger=ledger,
-            is_valid=is_valid,
-            now=now,
-        ),
-        policy,
+    opts = PQOptions.of(
+        pq_policy=pq_policy,
+        pq_key_resolver=pq_key_resolver,
+        pq_binding_store=pq_binding_store,
+        pq_trust_inline_pub=pq_trust_inline_pub,
+        pq_pin_new=pq_pin_new,
     )
+    signatures = _verify(vc, opts, issuer_trusted=lambda issuer: issuer in policy.trusted_issuers)
+    result = _admit_inline(
+        vc,
+        policy=policy,
+        presenter_did=presenter_did,
+        ledger=ledger,
+        is_valid=is_valid,
+        now=now,
+        signatures=signatures,
+    )
+    return _finish(result, signatures, opts, policy)
 
 
 def _admit_inline(
@@ -341,11 +460,25 @@ def _admit_inline(
     ledger: dict[str, Any] | None,
     is_valid: IsValid | None,
     now: str | datetime | None,
+    signatures: CredentialVerifyResult,
 ) -> AdmissionResult:
-    envelope = _check_envelope(vc, policy=policy, presenter_did=presenter_did, now=now)
+    envelope = _check_envelope(
+        vc, policy=policy, presenter_did=presenter_did, now=now, signatures=signatures
+    )
     if envelope is not None:
         return envelope
+    return _guarded(
+        lambda: _admit_inline_ledger(vc, policy=policy, ledger=ledger, is_valid=is_valid)
+    )
 
+
+def _admit_inline_ledger(
+    vc: dict[str, Any],
+    *,
+    policy: AdmissionPolicy,
+    ledger: object,
+    is_valid: IsValid | None,
+) -> AdmissionResult:
     subject: dict[str, Any] = vc["credentialSubject"]
     subject_did: str = subject["id"]
 
@@ -364,7 +497,7 @@ def _admit_inline(
             return AdmissionResult(
                 False, "root_mismatch", "recomputation required but ledger/is_valid not provided"
             )
-        receipts = ledger.get("receipts")
+        receipts = ledger.get("receipts") if isinstance(ledger, dict) else None
         if not isinstance(receipts, list):
             return AdmissionResult(
                 False, "root_mismatch", "presented ledger is not recomputable (no receipts)"
@@ -377,6 +510,8 @@ def _admit_inline(
                 "ledger_too_large",
                 f"presented ledger has {len(receipts)} receipts > max {policy.max_ledger_receipts}",
             )
+        if not all(isinstance(r, dict) for r in receipts):
+            return AdmissionResult(False, "malformed", "presented ledger has a non-object receipt")
         if any("action" not in r for r in receipts):
             return AdmissionResult(
                 False, "root_mismatch", "presented ledger is not recomputable (refs-only)"
@@ -497,6 +632,11 @@ def admit_over_published_ledger(
     fetch: Fetch,
     is_valid: IsValid,
     now: str | datetime | None = None,
+    pq_policy: str = "auto",
+    pq_key_resolver: PQKeyResolver | None = None,
+    pq_binding_store: BindingStore | None = None,
+    pq_trust_inline_pub: bool = False,
+    pq_pin_new: bool = False,
 ) -> AdmissionResult:
     """Decide admission for ``vc`` in POINTER mode — the credential names a published
     community ledger (``credentialSubject.ledger_uri``) and the gate FETCHES it and
@@ -533,13 +673,28 @@ def admit_over_published_ledger(
     and is admitted — and the gate, seeing only the published ledger, cannot tell.
     Pointer mode catches a LAZY-but-honest issuer; the colluding issuer is the notary
     / multi-issuer-attestation layer's problem. See ``THREATMODEL.md``.
+
+    The ``pq_*`` arguments and the ``pq_*`` result fields are exactly those of
+    :func:`admit`; the same policy, resolver, store and switches apply here.
     """
-    return _with_warnings(
-        _admit_pointer(
-            vc, policy=policy, presenter_did=presenter_did, fetch=fetch, is_valid=is_valid, now=now
-        ),
-        policy,
+    opts = PQOptions.of(
+        pq_policy=pq_policy,
+        pq_key_resolver=pq_key_resolver,
+        pq_binding_store=pq_binding_store,
+        pq_trust_inline_pub=pq_trust_inline_pub,
+        pq_pin_new=pq_pin_new,
     )
+    signatures = _verify(vc, opts, issuer_trusted=lambda issuer: issuer in policy.trusted_issuers)
+    result = _admit_pointer(
+        vc,
+        policy=policy,
+        presenter_did=presenter_did,
+        fetch=fetch,
+        is_valid=is_valid,
+        now=now,
+        signatures=signatures,
+    )
+    return _finish(result, signatures, opts, policy)
 
 
 def _admit_pointer(
@@ -550,19 +705,35 @@ def _admit_pointer(
     fetch: Fetch,
     is_valid: IsValid,
     now: str | datetime | None,
+    signatures: CredentialVerifyResult,
 ) -> AdmissionResult:
-    envelope = _check_envelope(vc, policy=policy, presenter_did=presenter_did, now=now)
+    envelope = _check_envelope(
+        vc, policy=policy, presenter_did=presenter_did, now=now, signatures=signatures
+    )
     if envelope is not None:
         return envelope
 
     subject: dict[str, Any] = vc["credentialSubject"]
-    subject_did: str = subject["id"]
     ledger_uri = subject.get("ledger_uri")
     if not isinstance(ledger_uri, str):
         return AdmissionResult(False, "wrong_mode", "inline credential (no ledger_uri); use admit")
 
     ledger = fetch(ledger_uri)
-    receipts = ledger.get("receipts")
+    return _guarded(
+        lambda: _admit_pointer_ledger(vc, policy=policy, ledger=ledger, is_valid=is_valid)
+    )
+
+
+def _admit_pointer_ledger(
+    vc: dict[str, Any],
+    *,
+    policy: AdmissionPolicy,
+    ledger: object,
+    is_valid: IsValid,
+) -> AdmissionResult:
+    subject: dict[str, Any] = vc["credentialSubject"]
+    subject_did: str = subject["id"]
+    receipts = ledger.get("receipts") if isinstance(ledger, dict) else None
     if not isinstance(receipts, list):
         return AdmissionResult(
             False, "root_mismatch", "fetched ledger is not recomputable (no receipts)"
@@ -576,6 +747,8 @@ def _admit_pointer(
             "ledger_too_large",
             f"fetched ledger has {len(receipts)} receipts > max {policy.max_ledger_receipts}",
         )
+    if not all(isinstance(r, dict) for r in receipts):
+        return AdmissionResult(False, "malformed", "fetched ledger has a non-object receipt")
     if any("action" not in r for r in receipts):
         return AdmissionResult(
             False, "root_mismatch", "fetched ledger is refs-only (not recomputable)"

@@ -25,7 +25,9 @@ re-centralizes trust, the second destroys the value of accumulated behaviour.
    evidence.
 2. **One signing path.** The credential proof is Ed25519 over JCS — identical to
    Agency Receipt Protocol (ARP) receipts and Delegated Authority Tokens (DATs) — so
-   the whole stack verifies signatures one way.
+   the whole stack verifies signatures one way. Since 0.4.0 an issuer MAY add a
+   post-quantum ML-DSA (FIPS 204) signature over the same JCS bytes, inside the signed
+   body; the Ed25519 path is unchanged and remains mandatory (§3.2).
 3. **Trust is policy.** A credential may be self-attested by a chapter or attested by
    an independent auditor; which is acceptable is the admitting party's policy.
 
@@ -53,6 +55,29 @@ Pointer mode catches the ring — at the cost of fetching the issuer's whole led
 computation* to *the issuer's ledger assembly*: a curated ledger that omits the honest
 anchor is not severable and is admitted. Neither mode is strictly better; the verifier
 chooses per its threat model. `THREATMODEL.md` states the boundary precisely.
+
+### 3.2 Post-quantum signatures — additive, verifier-chosen
+
+A reputation credential is long-lived and travels far from its issuer, which makes it
+a target for "forge later" once Ed25519 can be broken. PARC therefore lets an issuer
+attach an ML-DSA signature next to the Ed25519 proof, following the hybrid profile
+`sm-signing/hybrid/v1`. Three choices shape it:
+
+- **Additive, not a replacement.** The container is a top-level member inside the
+  bytes the Ed25519 proof signs, so a verifier that has never heard of it still
+  verifies the credential, and removing the container breaks the Ed25519 proof. A
+  credential issued without it is byte-for-byte what earlier versions produced.
+- **The verifier decides.** `classical`, `auto` (default) and `pq-required` are the
+  verifier's policy, never the credential's. `auto` is for migration: it rejects a
+  present, checkable, wrong signature but cannot stop an attacker who can already
+  forge Ed25519. Only `pq-required` with a key the verifier trusts does.
+- **Keys belong to issuers.** The resolver is asked for the key of *this* credential's
+  issuer, so a key trusted for one chapter never vouches for another, and a pin is
+  recorded per issuer, only after admission, and only for a key the verifier already
+  vouches for (a key carried only in the credential is pinned solely by an explicit
+  trust-on-first-use choice). Like every binding between an old
+  identity and a new key, it is only as good as the record of it made before Ed25519
+  falls; verifiers should pin or log early.
 
 ## 4. Composition with the portfolio
 

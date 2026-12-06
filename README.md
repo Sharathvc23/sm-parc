@@ -50,6 +50,12 @@ A full picture-by-picture tour is in [`docs/WALKTHROUGH.md`](./docs/WALKTHROUGH.
   not strings — an offset other than `Z` cannot defeat it. Every credential carries an
   `id` (the builder generates a `urn:uuid` if you don't supply one) and the gate refuses
   one without (`missing_id`), so every credential *can* be revoked.
+- **Ready for post-quantum signatures (optional).** With the `pq` extra an issuer adds an
+  ML-DSA (FIPS 204) signature next to the Ed25519 proof, and a verifier chooses how much
+  it must establish (`classical` / `auto` / `pq-required`). Keys are trusted per issuer,
+  the result says whether the post-quantum signature was verified, failed or was not
+  checked, and a credential without one is byte-for-byte what 0.3.0 produced. See
+  [Post-quantum signatures](#post-quantum-signatures-optional).
 - **Adversarially tested — with the real verifier.** Hostile-path tests for: tampered
   credential, untrusted issuer, tampered ledger (root mismatch),
   issuer-inflated-and-re-signed score (score mismatch), 0.1-facet rejection,
@@ -117,6 +123,95 @@ Runnable: [`examples/three_city_economy.py`](./examples/three_city_economy.py).
 > would treat TLS verification being off. Populate `required_anchors` with the dids of
 > issuers/counterparties you trust (see `SPEC.md` §3.3 and `THREATMODEL.md`).
 
+## Post-quantum signatures (optional)
+
+A reputation credential lives for weeks and is carried across trust domains, so it can
+carry a post-quantum signature next to its Ed25519 proof. The format is the hybrid
+profile `sm-signing/hybrid/v1` (`SPEC.md` §3.4); the implementation is the `sm-signing`
+package, installed by an optional extra:
+
+```bash
+pip install 'sm-parc[pq]'    # adds sm-signing[pq]>=0.3.1 (ML-DSA needs cryptography>=48)
+```
+
+Issuing: pass one ML-DSA signer (or several). The container goes into the credential as
+the top-level member `"stellarminds.ai.hybrid_signatures"`, inside the bytes the Ed25519
+proof signs. Without `pq_signer` the credential is byte-for-byte what it was before.
+
+```python
+from sm_signing import SigAlg, generate_secret, load_signer
+from sm_parc import build_reputation_credential
+
+pq_key = load_signer(SigAlg.ML_DSA_65, generate_secret(SigAlg.ML_DSA_65))
+vc = build_reputation_credential(ledger=ledger, issuer_sk=chapter_sk,
+                                 valid_from="2026-06-07T00:00:00Z",
+                                 valid_until="2026-07-07T00:00:00Z",
+                                 pq_signer=pq_key,          # ML-DSA-65
+                                 include_pq_pub=True)       # False: leave the 1,952-byte key out
+```
+
+Verifying: the same keyword arguments on `verify_credential`, `verify_credential_proof`,
+`admit` and `admit_over_published_ledger`.
+
+```python
+def pq_key_resolver(issuer, alg, kid):
+    # The ML-DSA public key YOU trust for THIS issuer, or None. Never answer for one
+    # issuer with a key held for another.
+    return trusted_pq_keys.get(issuer)
+
+result = admit(vc, policy=policy, presenter_did=authenticated_did, ledger=ledger,
+               is_valid=is_valid,
+               pq_policy="pq-required",            # or "auto" (default) / "classical"
+               pq_key_resolver=pq_key_resolver)
+result.stage          # "pq_signature" when the post-quantum policy rejected it
+result.pq_status      # "verified" | "failed" | "not-checked"
+result.pq_reason      # why: "verified", "no-container", "backend-unavailable", "key-untrusted", ...
+result.pq_key_source  # "resolver" | "pinned" | "inline" | None
+```
+
+| `pq_policy` | Ed25519 proof | Post-quantum container |
+| --- | --- | --- |
+| `classical` | must verify | ignored (0.3.0 behaviour) |
+| `auto` (default) | must verify | if it can be checked, it must verify; if not (no extra, no key) the credential is accepted and `pq_status` says `not-checked` |
+| `pq-required` | must verify | must be present and verify under a key **you** trust for this issuer (resolver or pin); fails closed |
+
+- **Keys are trusted per issuer.** `pq_key_resolver` is called as `(issuer, alg, kid)`
+  with the credential's own `issuer`. A key you trust for chapter A does not verify a
+  credential from chapter B.
+- **`auto` is a migration policy.** It rejects a post-quantum signature that is present,
+  checkable and wrong, but someone who can forge Ed25519 can strip or replace the
+  container. Only `pq-required` with a resolver or a pin resists that. Read
+  `pq_status`: `not-checked` is never `verified`.
+- **`verified` is not `trusted`: read `pq_key_source`.** Without a resolver, `auto`
+  reports a signature that verifies under the credential's own `pub` as `verified` /
+  `inline`: some ML-DSA key signed it, not necessarily the issuer's. With a resolver
+  that has no key for the issuer, the same signature is `not-checked` /
+  `key-untrusted`.
+- **Pinning.** `pq_binding_store` (an `sm_signing.BindingStore`) is read under the
+  issuer; a pin makes `auto` as strict as `pq-required` for that issuer, including for
+  its credentials without the container. `pq_pin_new=True` pins an issuer's key only
+  after the agent is admitted, and only a key your resolver vouches for. A key that
+  only the credential's own `pub` carries is never pinned, under `auto` or
+  `pq-required`, unless you also pass `pq_trust_inline_pub=True`; then `pq_pin_new` is
+  trust on first use: the first accepted credential's key is pinned, whoever made it,
+  and is reported as `pinned` afterwards. Prefer pinning from a resolver fed by an
+  out-of-band record. Pin or log keys early: once Ed25519 can be forged, a binding is
+  only as good as the record of it made before.
+- **Enrol through a gate.** `verify_credential(..., pq_pin_new=True)` checks signatures
+  and, for the pin only, the validity window at `now` (default: your clock); it does not
+  check revocation or trusted issuers. The gates check everything first.
+- **Rotation is an operator action.** Verification never replaces or removes a pin. When
+  an issuer rotates its ML-DSA key, update or remove its pin in your store; until then its
+  new-key credentials fail with `binding-mismatch`.
+- **Errors.** A binding store that raises gives a rejection (`pq_signature`,
+  `pq_reason="store-error"`), not an exception. With a resolver or a store, `issuer` must
+  be the canonical spelling of its `did:key` (`invalid-subject` otherwise).
+- **Without the extra** the library imports and behaves as before; a container is
+  reported `not-checked` / `backend-unavailable` under `auto` and rejected under
+  `pq-required`.
+- **Older verifiers.** sm-parc 0.3.0 ignores the container and verifies a hybrid
+  credential on its Ed25519 proof alone.
+
 ## What this package does NOT (yet) do
 
 - **Run the auditor.** PARC *verifies* an auditor's attestation; who computes and signs it
@@ -135,6 +230,8 @@ Runnable: [`examples/three_city_economy.py`](./examples/three_city_economy.py).
 ## Features
 
 - `build_reputation_credential(...)` / `verify_credential_proof(...)` — issue + verify the VC.
+  `verify_credential(...)` returns the full result: the Ed25519 outcome and, separately,
+  the post-quantum status, reason and key source.
 - `AdmissionPolicy` + `admit(...)` — the inline chapter-admission gate (signature →
   trusted issuer → id/revocation → validity window on the real clock → presenter binding
   → budget → subject-bound recompute of root + scores → thresholds). Every
@@ -151,6 +248,7 @@ Runnable: [`examples/three_city_economy.py`](./examples/three_city_economy.py).
 
 ```bash
 pip install sm-parc          # depends on sm-arp>=0.4.0,<0.5 (carries sm_arp.vrp)
+pip install 'sm-parc[pq]'    # optional: post-quantum (ML-DSA) signatures
 # working draft: pip install git+https://github.com/Sharathvc23/sm-parc.git
 ```
 
@@ -187,6 +285,32 @@ result = admit(
 )
 assert result.ok and not result.warnings  # admitted, without trusting the issuer's server
 ```
+
+## Upgrading from 0.3.x to 0.4.0
+
+0.4.0 is additive. Credentials issued without `pq_signer` are byte-identical, and the gate
+API is unchanged apart from new optional keyword arguments. What can change for you:
+
+1. **`verify_credential_proof` and both gates default to `pq_policy="auto"`.** For a
+   credential without the post-quantum member nothing changes. A credential that carries
+   one whose ML-DSA signature can be checked and is wrong is now rejected (stage
+   `pq_signature`); pass `pq_policy="classical"` for the 0.3.0 behaviour.
+2. **`AdmissionResult` has new fields** (`pq_present`, `pq_status`, `pq_reason`,
+   `pq_detail`, `pq_key_source`, `pq_pin_required`, and the `pq_verified` property). They
+   are excluded from equality, so existing comparisons still hold.
+3. **Hostile ledgers are rejections.** A presented or fetched ledger the gate cannot
+   process (a receipt that is not an object, an `issued_at` that cannot be ordered, a
+   value JCS cannot encode) and an `is_valid` that raises now give `malformed` instead of
+   an exception. An exception from your `fetch` still reaches you.
+4. **Bounds before decoding.** An `issuer` longer than 64 characters, or a
+   `proof.proofValue` longer than 256, is rejected without being decoded, whether or not
+   the credential carries the post-quantum member. No credential this package can issue
+   comes near either bound.
+5. **The trusted-issuer check comes before the post-quantum check** at both gates, so a
+   credential that fails both now reports `untrusted_issuer`.
+6. **A pin is a commitment.** Once you pin an issuer's ML-DSA key, its credentials
+   without the post-quantum member are rejected under `auto` too. Credentials live for
+   weeks, so pin an issuer only once it issues hybrid credentials.
 
 ## Upgrading from 0.2.x to 0.3.0
 
@@ -260,4 +384,4 @@ keys and exercises every admission outcome. The suite IS the spec (see
 
 Built at [labs.stellarminds.ai](https://labs.stellarminds.ai).
 
-*First published: 2026-06-07 | Last modified: 2026-11-11*
+*First published: 2026-06-07 | Last modified: 2026-12-06*
