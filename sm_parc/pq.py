@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import base58
@@ -64,7 +64,8 @@ PQ_NOT_CHECKED = "not-checked"
 PQ_STATUSES = (PQ_VERIFIED, PQ_FAILED, PQ_NOT_CHECKED)
 
 #: ``pq_reason`` when the post-quantum check did not run at all: verification
-#: stopped before it (the Ed25519 proof failed).
+#: stopped before it (the Ed25519 proof failed, or, at an admission gate, the
+#: issuer is not in ``policy.trusted_issuers``).
 PQ_NOT_EVALUATED = "not-evaluated"
 
 #: ``pq_key_source`` values: where the ML-DSA key behind ``pq_status`` came from.
@@ -194,6 +195,57 @@ def canonical_ed25519_did(subject: object) -> bool:
     return subject == "did:key:z" + base58.b58encode(decoded).decode("ascii")
 
 
+#: ``pq_reason`` when the verifier's binding store raised. The credential is
+#: rejected: a pin that cannot be read cannot be honoured, and a pin that cannot
+#: be written was not written.
+PQ_STORE_ERROR = "store-error"
+
+
+class StoreError(Exception):
+    """The verifier's binding store raised. Carried out of the profile
+    implementation by :class:`GuardedStore` and turned into a rejection
+    (``store-error``) by :func:`check` and :meth:`PinStage.commit`."""
+
+
+class GuardedStore:
+    """The verifier's binding store, with its own failures made recognisable.
+
+    Any exception from ``get`` or ``pin`` is re-raised as :class:`StoreError`,
+    except ``BindingConflict`` from ``pin``, which is the store's answer to a
+    concurrent pin and keeps its meaning.
+    """
+
+    def __init__(self, store: BindingStore) -> None:
+        self._store = store
+
+    def get(self, subject: str) -> PinnedBinding | None:
+        try:
+            return self._store.get(subject)
+        except Exception as exc:
+            raise StoreError(f"binding store get() raised {type(exc).__name__}: {exc}") from exc
+
+    def pin(self, subject: str, alg: SigAlg, kid: str, *, pub: str | None = None) -> PinnedBinding:
+        # Only the profile implementation calls this, so it is importable here.
+        from sm_signing import BindingConflict
+
+        try:
+            return self._store.pin(subject, alg, kid, pub=pub)
+        except BindingConflict:
+            raise
+        except Exception as exc:
+            raise StoreError(f"binding store pin() raised {type(exc).__name__}: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class PinRefusal:
+    """Why :meth:`PinStage.commit` did not write a staged pin."""
+
+    #: ``binding-mismatch`` (another key was pinned for the issuer meanwhile) or
+    #: ``store-error`` (the store raised).
+    reason: str
+    detail: str
+
+
 class PinStage:
     """A binding store that holds new pins back until the verdict is in.
 
@@ -205,8 +257,10 @@ class PinStage:
     it is rejected, leaves the verifier's store as it was.
     """
 
-    def __init__(self, store: BindingStore) -> None:
-        self._store = store
+    def __init__(self, store: BindingStore | GuardedStore) -> None:
+        self._store: GuardedStore = (
+            store if isinstance(store, GuardedStore) else GuardedStore(store)
+        )
         self._staged: dict[str, PinnedBinding] = {}
 
     def get(self, subject: str) -> PinnedBinding | None:
@@ -238,35 +292,48 @@ class PinStage:
         """Drop the staged pins without writing them."""
         self._staged = {}
 
-    def commit(self) -> str | None:
+    def unstage(self, subject: str) -> bool:
+        """Drop the pin staged for ``subject``, if any. Returns whether there was one."""
+        return self._staged.pop(subject, None) is not None
+
+    def commit(self) -> PinRefusal | None:
         """Write the staged pins to the verifier's store.
 
-        Returns ``None`` when every pin was written, otherwise the reason one was
+        Returns ``None`` when every pin was written, otherwise why one was
         refused: another verification pinned a different key for that issuer in
-        the meantime. The store is read for every staged issuer before anything is
-        written, so a conflict that already exists writes nothing. Each write is
-        the store's own atomic compare-and-set.
+        the meantime (``binding-mismatch``), or the store raised
+        (``store-error``). The store is read for every staged issuer before
+        anything is written, so a conflict that already exists writes nothing.
+        Each write is the store's own atomic compare-and-set. Never raises.
         """
         from sm_signing import BindingConflict
 
         staged, self._staged = self._staged, {}
-        for subject, binding in staged.items():
-            current = self._store.get(subject)
-            if current is not None and (current.alg, current.kid) != (binding.alg, binding.kid):
-                return (
-                    f"{subject} was pinned to {current.alg} {current.kid} while this "
-                    f"credential was being verified; refusing {binding.alg} {binding.kid}"
-                )
-        for subject, binding in staged.items():
-            try:
-                written = self._store.pin(subject, binding.alg, binding.kid, pub=binding.pub)
-            except BindingConflict as exc:
-                return str(exc)
-            if (written.alg, written.kid) != (binding.alg, binding.kid):
-                return (
-                    f"{subject} is pinned to {written.alg} {written.kid}; "
-                    f"refusing {binding.alg} {binding.kid}"
-                )
+        try:
+            for subject, binding in staged.items():
+                current = self._store.get(subject)
+                if current is not None and (current.alg, current.kid) != (
+                    binding.alg,
+                    binding.kid,
+                ):
+                    return PinRefusal(
+                        "binding-mismatch",
+                        f"{subject} was pinned to {current.alg} {current.kid} while this "
+                        f"credential was being verified; refusing {binding.alg} {binding.kid}",
+                    )
+            for subject, binding in staged.items():
+                try:
+                    written = self._store.pin(subject, binding.alg, binding.kid, pub=binding.pub)
+                except BindingConflict as exc:
+                    return PinRefusal("binding-mismatch", str(exc))
+                if (written.alg, written.kid) != (binding.alg, binding.kid):
+                    return PinRefusal(
+                        "binding-mismatch",
+                        f"{subject} is pinned to {written.alg} {written.kid}; "
+                        f"refusing {binding.alg} {binding.kid}",
+                    )
+        except StoreError as exc:
+            return PinRefusal(PQ_STORE_ERROR, f"the pin was not written: {exc}")
         return None
 
 
@@ -289,7 +356,11 @@ def resolver_for_issuer(
 
 
 def _check_without_implementation(
-    present: bool, *, required: bool, binding_store: BindingStore | None, subject: str
+    present: bool,
+    *,
+    required: bool,
+    binding_store: PinStage | GuardedStore | None,
+    subject: str,
 ) -> PQCheck:
     """The verdict of a verifier that has no profile implementation. Nothing in
     the container is examined.
@@ -388,15 +459,31 @@ def check(
     so with a store it must be the canonical spelling of that ``did:key``; any
     other spelling is rejected (``invalid-subject``).
 
-    ``trust_inline_pub`` lets a key that only the credential's own ``pub`` vouches
-    for satisfy ``pq-required``. ``pin_new`` lets an accepted credential whose
-    every entry verified pin its key for an issuer that has no pin yet. A caller
-    that still has checks to make passes a :class:`PinStage` as ``binding_store``
-    and commits it when the last check has passed.
+    With a ``resolver`` or a ``binding_store``, ``subject`` must be the canonical
+    spelling of an Ed25519 ``did:key``; any other spelling is rejected
+    (``invalid-subject``) before the resolver or the store is consulted, so they
+    are only ever asked about the exact string the caller's own issuer checks see.
 
-    Never raises for a bad credential, nor for a resolver that raises. An
-    exception raised by ``binding_store`` itself propagates: it says the store is
-    unavailable, which is not a property of the credential.
+    ``trust_inline_pub`` lets a key that only the credential's own ``pub`` vouches
+    for be trusted: it satisfies ``pq-required``, it counts under ``auto`` when a
+    resolver holds no key for the issuer, and ``pin_new`` may pin it (trust on
+    first use). Without it:
+
+    * when a ``resolver`` is given and holds no key for this issuer's ``kid``, an
+      entry that verifies only under its own ``pub`` is reported as
+      ``not-checked`` / ``key-untrusted``, under ``auto`` as under
+      ``pq-required``; an unknown key is not an inline key;
+    * ``pin_new`` pins only when every entry verified under a key the verifier
+      vouches for (``resolver`` or ``pinned``), never a key only the credential
+      carries.
+
+    ``pin_new`` lets an accepted credential pin its issuer's key when the issuer
+    has no pin yet. A caller that still has checks to make passes a
+    :class:`PinStage` as ``binding_store`` and commits it when the last check has
+    passed; given a plain store, the pin is written before this returns.
+
+    Never raises for a bad credential, nor for a resolver or a binding store
+    that raises: a store failure is a rejection with reason ``store-error``.
     """
     if policy == "classical":
         return PQCheck(
@@ -407,6 +494,14 @@ def check(
             "policy 'classical' ignores the post-quantum container",
         )
     required = policy == "pq-required"
+    if (resolver is not None or binding_store is not None) and not canonical_ed25519_did(subject):
+        return PQCheck(
+            False,
+            present,
+            PQ_FAILED,
+            "invalid-subject",
+            "a key resolver or a binding store needs issuer to be a canonical Ed25519 did:key",
+        )
     if not present and binding_store is None:
         # Nothing to check and no pin to consult: the profile implementation is
         # not needed, and not imported.
@@ -417,15 +512,67 @@ def check(
             "no-container",
             "the credential carries no post-quantum container",
         )
+    store: PinStage | GuardedStore | None = None
+    if binding_store is not None:
+        store = (
+            binding_store
+            if isinstance(binding_store, PinStage | GuardedStore)
+            else GuardedStore(binding_store)
+        )
+    try:
+        return _check_guarded(
+            present,
+            container,
+            canonical_for,
+            policy=policy,
+            resolver=resolver,
+            store=store,
+            subject=subject,
+            trust_inline_pub=trust_inline_pub,
+            pin_new=pin_new,
+        )
+    except StoreError as exc:
+        return PQCheck(
+            False,
+            present,
+            PQ_FAILED,
+            PQ_STORE_ERROR,
+            f"the binding store could not be used, so no pin could be honoured: {exc}",
+        )
+
+
+def _check_guarded(
+    present: bool,
+    container: Any,
+    canonical_for: Callable[[dict[str, Any]], bytes],
+    *,
+    policy: str,
+    resolver: PQKeyResolver | None,
+    store: PinStage | GuardedStore | None,
+    subject: str,
+    trust_inline_pub: bool,
+    pin_new: bool,
+) -> PQCheck:
+    """:func:`check` after the argument checks; a store failure raises :class:`StoreError`."""
+    required = policy == "pq-required"
     verify_hybrid = _load_verify_hybrid()
     if verify_hybrid is None:
         return _check_without_implementation(
-            present, required=required, binding_store=binding_store, subject=subject
+            present, required=required, binding_store=store, subject=subject
         )
     if present and container is None:
         return PQCheck(
             False, True, PQ_FAILED, "malformed-container", "container must be a JSON object"
         )
+    # Pins are always staged here, so a pin can be withdrawn below before it is
+    # written. A stage the caller passed in is committed by the caller.
+    own_stage: PinStage | None = None
+    stage: PinStage | None = None
+    if pin_new and store is not None:
+        if isinstance(store, PinStage):
+            stage = store
+        else:
+            stage = own_stage = PinStage(store)
     try:
         result = verify_hybrid(
             container if present else None,
@@ -433,8 +580,8 @@ def check(
             classical_ok=True,
             policy=policy,
             resolver=resolver_for_issuer(resolver, subject),
-            binding_store=binding_store,
-            subject=subject if binding_store is not None else None,
+            binding_store=stage if stage is not None else store,
+            subject=subject if store is not None else None,
             trust_inline_pub=trust_inline_pub,
             pin_new=pin_new,
         )
@@ -446,7 +593,7 @@ def check(
             "malformed-container",
             "container is nested too deeply to process",
         )
-    return PQCheck(
+    checked = PQCheck(
         bool(result.accepted),
         present,
         str(result.pq_status),
@@ -455,6 +602,94 @@ def check(
         key_source=None if result.key_source is None else str(result.key_source),
         pin_required=bool(result.pin_required),
     )
+    if not trust_inline_pub:
+        checked = _distrust_inline(
+            checked, result.entries, resolver=resolver, stage=stage, subject=subject
+        )
+    if own_stage is not None:
+        if checked.accepted:
+            refusal = own_stage.commit()
+            if refusal is not None:
+                return replace(
+                    checked,
+                    accepted=False,
+                    status=PQ_FAILED,
+                    reason=refusal.reason,
+                    detail=refusal.detail,
+                    key_source=None,
+                )
+        else:
+            own_stage.discard()
+    return checked
+
+
+def _distrust_inline(
+    checked: PQCheck,
+    entries: Sequence[Any],
+    *,
+    resolver: PQKeyResolver | None,
+    stage: PinStage | None,
+    subject: str,
+) -> PQCheck:
+    """Apply the rule for a key only the credential carries, when the verifier
+    has not opted in to trusting such a key (``trust_inline_pub=False``).
+
+    1. With a resolver, an entry that verified only under its own ``pub`` is not
+       trusted: the resolver was asked and holds no key for this issuer's
+       ``kid``. Under ``auto`` the result becomes ``not-checked`` /
+       ``key-untrusted`` unless another entry verified under a trusted key.
+       (Under ``pq-required``, and for a pinned issuer, the profile
+       implementation already reports such an entry as ``key-untrusted``.)
+    2. A pin staged on the strength of such an entry is withdrawn: a pin is
+       written only when every entry verified under a key the verifier vouches
+       for. Otherwise whoever holds the Ed25519 key could pin an ML-DSA key of
+       their own and lock the real issuer out.
+    """
+    inline_only = [
+        e
+        for e in entries
+        if str(e.status) == PQ_VERIFIED
+        and e.key_source is not None
+        and str(e.key_source) == PQ_KEY_INLINE
+    ]
+    if not inline_only:
+        return checked
+    if resolver is not None and checked.accepted and checked.status == PQ_VERIFIED:
+        trusted = [
+            e
+            for e in entries
+            if str(e.status) == PQ_VERIFIED
+            and e.key_source is not None
+            and str(e.key_source) != PQ_KEY_INLINE
+        ]
+        if trusted:
+            checked = replace(
+                checked,
+                key_source=str(trusted[0].key_source),
+                detail=f"accepted under 'auto': {trusted[0].detail}",
+            )
+        else:
+            checked = replace(
+                checked,
+                accepted=not checked.pin_required,
+                status=PQ_NOT_CHECKED,
+                reason="key-untrusted",
+                detail=(
+                    "accepted under 'auto': the ML-DSA signature verifies only under the "
+                    "credential's own 'pub', and the key resolver holds no key for this "
+                    "issuer and kid, so the post-quantum signature is not trusted"
+                ),
+                key_source=PQ_KEY_INLINE,
+            )
+    if stage is not None and stage.unstage(subject):
+        checked = replace(
+            checked,
+            detail=(
+                f"{checked.detail}; no pin was written: only the credential's own 'pub' "
+                "vouches for its key (pq_trust_inline_pub=True pins it on first use)"
+            ),
+        )
+    return checked
 
 
 __all__ = [
@@ -469,11 +704,15 @@ __all__ = [
     "PQ_POLICIES",
     "PQ_PROFILE",
     "PQ_STATUSES",
+    "PQ_STORE_ERROR",
     "PQ_VERIFIED",
+    "GuardedStore",
     "PQCheck",
     "PQKeyResolver",
     "PQUnavailableError",
+    "PinRefusal",
     "PinStage",
+    "StoreError",
     "check",
     "check_policy",
     "find_container",

@@ -175,6 +175,19 @@ unknown top-level member and covers it with the Ed25519 signature (measured agai
 the published 0.3.0 wheel), so a hybrid credential verifies there on its Ed25519
 proof alone, and removing the container breaks that proof.
 
+**Plain JSON, not JSON-LD.** The container is a plain-JSON member. It is not a term
+of any JSON-LD context: neither the W3C VC 2.0 context nor the PARC context defines
+it, and the PARC context URL in `@context` does not currently resolve. A JSON-LD
+processor therefore drops the member on expansion or compaction, and a credential
+that has been through such a processor no longer carries the container, so its
+Ed25519 proof no longer verifies. Both signatures are computed over the RFC 8785
+(JCS) bytes of the credential as a plain JSON object (§3), never over an expanded,
+compacted or RDF-canonicalized form. Verifiers and intermediaries MUST handle a PARC
+credential as plain JSON and MUST NOT check its proof with a verifier that
+canonicalizes the RDF graph, although `proof.type` reads `Ed25519Signature2020`:
+such a verifier rejects every PARC credential, with or without the container. The
+wire format is unchanged by this note.
+
 **Signing order (nested).**
 
 1. Build the credential without `proof`, with the container whose entries hold `alg`,
@@ -212,13 +225,51 @@ the credential's, and an unknown policy name is an error.
 `pq_key_resolver(issuer, alg, kid)`, where `issuer` is the credential's `issuer`, the
 `did:key` whose Ed25519 key verified the proof. A resolver MUST answer only with a key
 it holds for that issuer. A resolver that holds keys for the issuer but not the named
-`kid` SHOULD return the issuer's key, so the entry fails `kid-mismatch` rather than
-falling back to `pub`. The resolver is consulted for every entry and its key wins over
-`pub` (a different `pub` fails as `key-conflict`). A binding store is read under the
-same `issuer`; a pin for the issuer makes `auto` as strict as `pq-required` for that
-issuer. Verification never writes a pin unless asked (`pq_pin_new`), and then only
-after the whole verification has accepted the credential: for the admission gate,
-only when the agent is admitted.
+`kid` SHOULD return the issuer's key, so the entry fails `kid-mismatch`. The resolver
+is consulted for every entry and its key wins over `pub` (a different `pub` fails as
+`key-conflict`). A binding store is read under the same `issuer`; a pin for the issuer
+makes `auto` as strict as `pq-required` for that issuer.
+
+- **The issuer is spelled one way.** When a resolver or a binding store is given, the
+  `issuer` MUST be the canonical spelling of an Ed25519 `did:key` (the one string the
+  key encodes to); any other spelling, such as one with trailing whitespace that
+  base58 decoding ignores, is rejected (`invalid-subject`) before the resolver or the
+  store is consulted. Without either, the 0.3.0 verdict is kept; the admission gates
+  match `trusted_issuers` exactly, so such a spelling is not trusted there.
+- **An unknown key is not an inline key.** When a resolver is given and returns
+  nothing for an entry, a signature that verifies only under the entry's own `pub` is
+  not trusted: under `auto` it is reported `not-checked` / `key-untrusted` (the
+  credential is still accepted on its Ed25519 proof, unless the issuer is pinned);
+  under `pq-required` it rejects. Without a resolver, `auto` counts such a signature
+  as `verified` with `pq_key_source = inline`, which means "some ML-DSA key signed
+  this", not "the issuer's key did". `pq_trust_inline_pub` makes the in-credential key
+  count in both cases.
+- **Pinning (`pq_pin_new`).** Verification never writes a pin unless asked. When
+  asked, it writes one only (a) after the whole verification has accepted the
+  credential (for the admission gate: only when the agent is admitted), (b) when the
+  issuer has no pin yet, and (c) when every entry verified under a key the verifier
+  already vouches for: one its resolver returned. A key that only the credential's own
+  `pub` vouches for is NEVER pinned, under `auto` or `pq-required`, unless the
+  verifier also passes `pq_trust_inline_pub`. With that opt-in, `pq_pin_new` is trust
+  on first use: the first accepted credential's own key is pinned, whoever made it,
+  and is reported as `pinned` from then on. Without the rule, anyone holding an
+  issuer's Ed25519 key could pin an ML-DSA key of their own and lock the real issuer
+  out of that verifier.
+- **The validity window.** `verify_credential` checks signatures, not the validity
+  window, revocation or trusted issuers. With `pq_pin_new` it writes a pin only when
+  the credential is inside its validity window at `now` (the verifier's clock unless
+  injected), so an expired credential carrying an issuer's previous key pins nothing.
+  The admission gates check all of these before any pin; verifiers SHOULD enrol keys
+  through a gate.
+- **Rotation.** A pin is never replaced or removed by verification. When an issuer
+  rotates its ML-DSA key, the verifier's operator updates or removes the pin in the
+  store; until then the issuer's credentials signed with the new key are rejected
+  (`binding-mismatch`) at that verifier, and so are its credentials without the
+  container (a pin makes `auto` strict).
+- **Store failures.** A binding store that raises when read or written is a rejection
+  (stage `pq_signature`, reason `store-error`), under every policy except `classical`
+  and also for a credential without the container, because the store is consulted
+  for the issuer's pin. A verifier MUST NOT treat an unreadable store as "no pin".
 
 **Result.** A verifier reports, separately from the decision: whether the Ed25519
 proof verified, whether a container is present, the post-quantum status (`verified`,
@@ -238,8 +289,9 @@ its receipt verifier itself.
 - Under `auto`, an attacker who can forge the Ed25519 signature can remove the
   container and re-sign, or replace it with a container for a key of their own; the
   result then says `pq_present = false`, or `pq_status = verified` with
-  `pq_key_source = inline`. Only `pq-required` with a resolver or a pin resists that
-  attacker.
+  `pq_key_source = inline` (`not-checked` / `key-untrusted` when a resolver is given).
+  Only `pq-required` with a resolver or a pin resists that attacker. `pq_pin_new`
+  under `auto` does not pin that attacker's key unless `pq_trust_inline_pub` is set.
 - Without the extra, a wrong but well-formed ML-DSA signature cannot be told from a
   right one: `auto` accepts it as not checked; `pq-required` rejects.
 - A 0.3.0 verifier accepts every hybrid credential whose Ed25519 proof verifies,
@@ -266,11 +318,14 @@ evaluation instant `now` (defaulting to the verifier's UTC wall clock; injectabl
 tests), a verifier MUST evaluate, in order, rejecting at the first failure:
 
 1. **signature** — the VC proof MUST verify under `issuer`.
-   **pq_signature** — the credential's post-quantum container MUST be acceptable under
-   the verifier's post-quantum policy (§3.4; default `auto`, under which a credential
-   without a container passes).
 2. **untrusted_issuer** — `issuer` MUST be in `policy.trusted_issuers` (a chapter
    **or** an auditor did — see §4.5).
+   **pq_signature** — the credential's post-quantum container MUST be acceptable under
+   the verifier's post-quantum policy (§3.4; default `auto`, under which a credential
+   without a container passes). It is evaluated after the issuer check, so the key
+   resolver and the binding store are never consulted about an untrusted issuer.
+   (Before 0.4.0 there was no post-quantum step; the order changes only which stage
+   a credential that fails both reports.)
 3. **missing_id** — `vc.id` MUST be a non-empty string (§3).
 4. **revoked** — `vc.id` MUST NOT be in `policy.revocation`.
 5. **malformed** — `now`, `validFrom` and `validUntil` MUST each parse as an RFC 3339
@@ -321,8 +376,10 @@ decision. Every result also carries the post-quantum report of §3.4.
 
 A presented or fetched ledger that the verifier cannot process (a receipt that is not
 an object, values that cannot be ordered or canonicalized) MUST be rejected
-(`malformed`); the gate MUST NOT raise on it. An error from the caller's `fetch` is a
-transport failure and is not converted.
+(`malformed`); the gate MUST NOT raise on it. A binding store that raises is a
+rejection too (`pq_signature`, reason `store-error`; §3.4). An error from the caller's
+`fetch` is a transport failure and is not converted; it is the only exception the
+gate lets through.
 
 A verifier SHOULD keep `require_recomputation` true: recomputation is what lets it
 trust the *signature + its own math* rather than the issuer's server, and is what

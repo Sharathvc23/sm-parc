@@ -30,9 +30,20 @@ to 0.4.0") and `SPEC.md` §3.4.
   options and report the post-quantum outcome on every `AdmissionResult` (new fields,
   excluded from equality). New rejection stage `pq_signature`.
 - **Pin last.** With `pq_pin_new`, a pin is staged and written only after every check
-  has accepted: for `verify_credential` after both signatures, for the gates only when
-  the agent is admitted. A rejected credential never leaves a pin; a pin lost to a
-  concurrent writer turns the result into a `binding-mismatch` rejection.
+  has accepted: for `verify_credential` after both signatures and only inside the
+  credential's validity window at `now` (new optional argument, default the UTC wall
+  clock), for the gates only when the agent is admitted. A rejected credential never
+  leaves a pin; a pin lost to a concurrent writer turns the result into a
+  `binding-mismatch` rejection.
+- **Only trusted keys are pinned.** `pq_pin_new` pins only when every entry verified
+  under a key the verifier's resolver vouches for. A key carried only in the
+  credential's own `pub` is never pinned, under `auto` or `pq-required`, unless
+  `pq_trust_inline_pub=True` is also passed; that combination is trust on first use.
+- **A resolver with no key for the issuer means untrusted.** When a resolver is given
+  and returns nothing for an entry, a signature that verifies only under the entry's
+  own `pub` is `not-checked` / `key-untrusted` under `auto` (still accepted on Ed25519
+  unless the issuer is pinned) and rejected under `pq-required`, unless
+  `pq_trust_inline_pub=True`.
 - `pq_signing_input`, `pq_available`, `PQUnavailableError`, `PQ_EXTENSION_KEY`,
   `PQ_PROFILE`, `PQ_POLICIES` and the status / key-source constants; module `sm_parc.pq`.
 - **Optional extra `pq`** = `sm-signing[pq]>=0.3.1`. `sm_parc` imports it lazily; without
@@ -48,6 +59,7 @@ to 0.4.0") and `SPEC.md` §3.4.
   `scripts/gen_pq_vectors.py` regenerates or `--check`s them.
 - Tests: `tests/test_pq_credential.py`, `tests/test_pq_admission.py`,
   `tests/test_pq_absent.py`, `tests/test_pq_vectors.py`, `tests/test_hostile_input.py`,
+  `tests/test_pq_pinning.py` (which keys may be pinned, store failures, issuer spelling),
   and `tests/verifier_0_3_0.py` (the 0.3.0 proof check, frozen).
 
 ### Security
@@ -59,11 +71,25 @@ to 0.4.0") and `SPEC.md` §3.4.
 - **`verify_credential_proof` raised on a non-object credential.** It now returns
   `False`. `issuer` (over 64 characters) and `proof.proofValue` (over 256) are bounded
   before they are decoded.
+- **Binding store failures are rejections.** A store that raises when read or written
+  gives `pq_signature` / `pq_reason="store-error"` from `verify_credential` and both
+  gates, also for a credential without the container (the store is read for a pin).
+  Only the caller's `fetch` errors propagate from the gates.
+- **The issuer is spelled one way for keys.** With a resolver or a binding store, an
+  `issuer` that is not the canonical spelling of its `did:key` (for example with
+  trailing whitespace, which base58 decoding ignores) is rejected (`invalid-subject`)
+  before the resolver is asked.
 
 ### Changed
-- **`verify_credential_proof` applies `pq_policy="auto"` by default.** No change for a
-  credential without the container; a hybrid credential whose ML-DSA signature can be
-  checked and is wrong is rejected. `pq_policy="classical"` restores 0.3.0 behaviour.
+- **`verify_credential_proof` applies `pq_policy="auto"` by default.** For a credential
+  without the container the verdict is unchanged except for the new input bounds (see
+  "Security": an `issuer` over 64 characters or a `proofValue` over 256, which 0.3.0
+  accepted when padded but no issuer produces). A hybrid credential whose ML-DSA
+  signature can be checked and is wrong is rejected. `pq_policy="classical"` restores
+  0.3.0 behaviour apart from those bounds.
+- **Gate order.** Both gates check the trusted issuer before the post-quantum policy,
+  so the resolver and the store are never consulted about an untrusted issuer. A
+  credential that fails both reports `untrusted_issuer`.
 - CI installs the `pq` extra, fails (rather than skips) the post-quantum tests if it is
   missing (`SM_PARC_REQUIRE_PQ=1`), and runs the suite a second time with `sm-signing`
   uninstalled.

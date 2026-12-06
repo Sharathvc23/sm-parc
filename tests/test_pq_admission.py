@@ -205,17 +205,33 @@ def test_rejected_admission_leaves_no_pin(make: Any, gate: Any, spoil: dict[str,
     policy_kw = kw.pop("policy_kw", None)
     if policy_kw is not None:
         kw["policy"] = policy(**policy_kw)
-    result = gate(make(signer=pq_signer()), pq_binding_store=store, pq_pin_new=True, **kw)
+    # A resolver vouches for A's key, so an admitted credential WOULD pin it.
+    result = gate(
+        make(signer=pq_signer()),
+        pq_binding_store=store,
+        pq_pin_new=True,
+        pq_key_resolver=resolver_for((ISSUER_A, pq_signer())),
+        **kw,
+    )
     assert not result.ok, result
-    assert result.pq_status == "verified"  # the signatures were fine
+    if result.stage == "untrusted_issuer":
+        # The issuer is checked first; the post-quantum policy never ran.
+        assert (result.pq_status, result.pq_reason) == ("not-checked", "not-evaluated")
+    else:
+        assert result.pq_status == "verified"  # the signatures were fine
     assert store.get(ISSUER_A) is None
 
 
 @pytest.mark.parametrize(("make", "gate"), GATES)
 def test_admitted_credential_pins_the_issuer(make: Any, gate: Any) -> None:
     store = _store()
-    result = gate(make(signer=pq_signer()), pq_binding_store=store, pq_pin_new=True)
-    assert result.ok
+    result = gate(
+        make(signer=pq_signer()),
+        pq_binding_store=store,
+        pq_pin_new=True,
+        pq_key_resolver=resolver_for((ISSUER_A, pq_signer())),
+    )
+    assert result.ok and result.pq_key_source == "resolver"
     pinned = store.get(ISSUER_A)
     assert pinned is not None
     # From now on a credential from A without A's post-quantum signature is refused,
@@ -241,7 +257,12 @@ def test_lost_pin_race_turns_admission_into_rejection() -> None:
         def pin(self, subject: str, alg: Any, kid: str, *, pub: str | None = None) -> Any:
             raise BindingConflict("pinned concurrently")
 
-    result = _inline(credential(signer=pq_signer()), pq_binding_store=Racing(), pq_pin_new=True)
+    result = _inline(
+        credential(signer=pq_signer()),
+        pq_binding_store=Racing(),
+        pq_pin_new=True,
+        pq_key_resolver=resolver_for((ISSUER_A, pq_signer())),
+    )
     assert not result.ok and result.stage == "pq_signature"
     assert (result.pq_status, result.pq_reason) == ("failed", "binding-mismatch")
     assert result.warnings == ["anchor_check_disabled"]

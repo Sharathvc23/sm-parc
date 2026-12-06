@@ -31,12 +31,15 @@ that mutually co-signs its own receipts is severed to a score of ~0, so its
 credential FAILS the gate at the threshold. The un-corroborated ``nanda-rep/0.1``
 score has no such defence, so the gate refuses to admit on it.
 
-Step 1 also applies the optional post-quantum signatures (``SPEC.md`` §3.4): both
-gates take ``pq_policy`` (default ``auto``), ``pq_key_resolver(issuer, alg, kid)``,
-``pq_binding_store``, ``pq_trust_inline_pub`` and ``pq_pin_new``, and report the
-post-quantum outcome on every result (``pq_present`` / ``pq_status`` /
-``pq_reason`` / ``pq_key_source``) separately from the decision. A pin requested
-with ``pq_pin_new`` is written only after the agent is admitted.
+After step 2 the gate applies the optional post-quantum signatures (``SPEC.md``
+§3.4): both gates take ``pq_policy`` (default ``auto``),
+``pq_key_resolver(issuer, alg, kid)``, ``pq_binding_store``, ``pq_trust_inline_pub``
+and ``pq_pin_new``, and report the post-quantum outcome on every result
+(``pq_present`` / ``pq_status`` / ``pq_reason`` / ``pq_key_source``) separately from
+the decision. A pin requested with ``pq_pin_new`` is written only after the agent is
+admitted, and never for a key only the credential's own ``pub`` vouches for unless
+``pq_trust_inline_pub=True``. A binding store that raises is a rejection
+(``pq_signature`` / ``store-error``), not an exception.
 
 Step 6-7 recomputation is ``sm_arp.vrp``. Receipts' validity is supplied by the
 caller as ``is_valid`` (normally the ARP verifier, ``sm_arp.verify_receipt``).
@@ -193,24 +196,26 @@ def _check_envelope(
     now: str | datetime | None,
     signatures: CredentialVerifyResult,
 ) -> AdmissionResult | None:
-    """Shared envelope checks for both admission modes: proof (Ed25519, then the
-    post-quantum policy, already evaluated into ``signatures``), trusted issuer,
-    mandatory id + revocation, validity window (as instants), presenter binding,
-    facet well-formedness, and the required scoring method.
+    """Shared envelope checks for both admission modes: Ed25519 proof, trusted
+    issuer, then the post-quantum policy (all three already evaluated into
+    ``signatures``, in that order), mandatory id + revocation, validity window (as
+    instants), presenter binding, facet well-formedness, and the required scoring
+    method.
 
     Returns the failing :class:`AdmissionResult`, or ``None`` if the envelope is
     sound (in which case the caller proceeds to its mode-specific recomputation).
     """
     if not signatures.classical_ok:
         return AdmissionResult(False, "signature", "credential proof does not verify")
-    if not signatures.ok:
-        return AdmissionResult(False, "pq_signature", signatures.detail)
-
+    # The issuer is checked before the post-quantum policy (``_verify`` stops there),
+    # so an untrusted issuer never reaches the key resolver or the binding store.
     issuer = vc.get("issuer", "")
-    if issuer not in policy.trusted_issuers:
+    if signatures.stage == "untrusted_issuer" or issuer not in policy.trusted_issuers:
         return AdmissionResult(
             False, "untrusted_issuer", f"issuer {issuer} not in policy.trusted_issuers"
         )
+    if not signatures.ok:
+        return AdmissionResult(False, "pq_signature", signatures.detail)
 
     # Revocation is keyed on vc.id. A credential without one can never be revoked, so
     # the gate refuses it outright rather than admitting an unrevocable credential.
@@ -338,10 +343,10 @@ def _finish(
     i.e. after every check of the gate has passed. A rejection at any stage drops it.
     """
     if result.ok:
-        conflict = opts.commit()
-        if conflict is not None:
-            signatures = pin_conflict(signatures, conflict)
-            result = AdmissionResult(False, "pq_signature", conflict)
+        refusal = opts.commit()
+        if refusal is not None:
+            signatures = pin_conflict(signatures, refusal)
+            result = AdmissionResult(False, "pq_signature", refusal.detail)
     else:
         opts.discard()
     result.pq_present = signatures.pq_present
@@ -413,13 +418,19 @@ def admit(
     notably ``anchor_check_disabled`` when ``required_anchors`` is empty.
 
     The ``pq_*`` arguments are those of :func:`sm_parc.verify_credential` and apply
-    to the credential's optional post-quantum signatures at step 1: a rejection
-    there is stage ``pq_signature`` (``signature`` stays the Ed25519 proof). Every
-    result reports ``pq_present`` / ``pq_status`` / ``pq_reason`` /
-    ``pq_key_source``; ``ok=True`` with ``pq_status="not-checked"`` means the
-    credential was admitted on its Ed25519 proof alone. ``pq_key_resolver`` is
-    called as ``(issuer, alg, kid)`` with the credential's ``issuer``. A pin
-    requested with ``pq_pin_new`` is written only if the agent is admitted.
+    to the credential's optional post-quantum signatures right after the trusted-
+    issuer check: a rejection there is stage ``pq_signature`` (``signature`` stays the
+    Ed25519 proof). Every result reports ``pq_present`` / ``pq_status`` /
+    ``pq_reason`` / ``pq_key_source``; ``ok=True`` with ``pq_status="not-checked"``
+    means the credential was admitted on its Ed25519 proof alone. ``pq_key_resolver``
+    is called as ``(issuer, alg, kid)`` with the credential's ``issuer``, and only for
+    an issuer in ``policy.trusted_issuers``. A pin requested with ``pq_pin_new`` is
+    written only if the agent is admitted, and only for a key from the resolver (or
+    an inline key with ``pq_trust_inline_pub=True``).
+
+    Errors: the gate never raises for a bad credential or ledger. A binding store
+    that raises gives ``pq_signature`` / ``pq_reason="store-error"``. Only an
+    exception from the caller's own ``fetch`` (pointer mode) propagates.
     """
     opts = PQOptions.of(
         pq_policy=pq_policy,
@@ -428,7 +439,7 @@ def admit(
         pq_trust_inline_pub=pq_trust_inline_pub,
         pq_pin_new=pq_pin_new,
     )
-    signatures = _verify(vc, opts)
+    signatures = _verify(vc, opts, issuer_trusted=lambda issuer: issuer in policy.trusted_issuers)
     result = _admit_inline(
         vc,
         policy=policy,
@@ -673,7 +684,7 @@ def admit_over_published_ledger(
         pq_trust_inline_pub=pq_trust_inline_pub,
         pq_pin_new=pq_pin_new,
     )
-    signatures = _verify(vc, opts)
+    signatures = _verify(vc, opts, issuer_trusted=lambda issuer: issuer in policy.trusted_issuers)
     result = _admit_pointer(
         vc,
         policy=policy,

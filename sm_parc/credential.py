@@ -27,7 +27,7 @@ import re
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import base58
@@ -263,8 +263,9 @@ class CredentialVerifyResult:
     #: Why ``pq_status`` is what it is (``verified``, ``no-container``,
     #: ``backend-unavailable``, ``key-unavailable``, ``key-untrusted``,
     #: ``bad-signature``, ``kid-mismatch``, ``unknown-alg``,
-    #: ``malformed-container``, ``binding-mismatch``, ...). ``not-evaluated`` when
-    #: the Ed25519 proof failed first.
+    #: ``malformed-container``, ``binding-mismatch``, ``invalid-subject``,
+    #: ``store-error``, ...). ``not-evaluated`` when the Ed25519 proof failed first
+    #: (or, at an admission gate, the issuer is not trusted).
     pq_reason: str = _pq.PQ_NOT_EVALUATED
     pq_detail: str = ""
     #: ``resolver`` / ``pinned`` / ``inline``: where the ML-DSA key behind
@@ -332,7 +333,7 @@ class PQOptions:
 
     policy: str = "auto"
     resolver: PQKeyResolver | None = None
-    store: BindingStore | None = None
+    store: _pq.PinStage | _pq.GuardedStore | None = None
     trust_inline_pub: bool = False
     stage: _pq.PinStage | None = None
 
@@ -349,13 +350,13 @@ class PQOptions:
         _check_pq_args(
             pq_policy, pq_key_resolver, pq_binding_store, pq_trust_inline_pub, pq_pin_new
         )
-        stage = (
-            _pq.PinStage(pq_binding_store) if pq_pin_new and pq_binding_store is not None else None
-        )
-        store: Any = stage if stage is not None else pq_binding_store
+        # Store failures become rejections (``store-error``), never exceptions.
+        guarded = _pq.GuardedStore(pq_binding_store) if pq_binding_store is not None else None
+        stage = _pq.PinStage(guarded) if pq_pin_new and guarded is not None else None
+        store = stage if stage is not None else guarded
         return cls(pq_policy, pq_key_resolver, store, pq_trust_inline_pub, stage)
 
-    def commit(self) -> str | None:
+    def commit(self) -> _pq.PinRefusal | None:
         """Write staged pins (call only after every check accepted). ``None`` = ok."""
         if self.stage is None or not self.stage.pending:
             return None
@@ -389,13 +390,29 @@ def _classical(vc: object) -> tuple[bool, str]:
     return True, "credential proof verifies"
 
 
-def _verify(vc: object, opts: PQOptions) -> CredentialVerifyResult:
-    """Ed25519 proof, then the post-quantum policy. Writes no pin (see ``commit``)."""
+def _verify(
+    vc: object, opts: PQOptions, *, issuer_trusted: Callable[[str], bool] | None = None
+) -> CredentialVerifyResult:
+    """Ed25519 proof, then the post-quantum policy. Writes no pin (see ``commit``).
+
+    ``issuer_trusted`` (the admission gates' ``trusted_issuers`` test) runs after the
+    Ed25519 proof and before the post-quantum policy: a credential from an issuer
+    the caller does not trust is rejected (stage ``untrusted_issuer``) without
+    asking the key resolver or the binding store about an issuer it chose itself.
+    """
     classical_ok, detail = _classical(vc)
     present, container = _pq.find_container(vc)
     if not classical_ok:
         return CredentialVerifyResult(False, "signature", detail, pq_present=present)
     assert isinstance(vc, dict)  # _classical accepted it
+    if issuer_trusted is not None and not issuer_trusted(vc["issuer"]):
+        return CredentialVerifyResult(
+            False,
+            "untrusted_issuer",
+            f"issuer {vc['issuer']} not in policy.trusted_issuers",
+            classical_ok=True,
+            pq_present=present,
+        )
     checked = _pq.check(
         present,
         container,
@@ -421,18 +438,37 @@ def _verify(vc: object, opts: PQOptions) -> CredentialVerifyResult:
     )
 
 
-def pin_conflict(result: CredentialVerifyResult, conflict: str) -> CredentialVerifyResult:
-    """``result`` turned into a rejection because its staged pin lost a race."""
+def pin_conflict(result: CredentialVerifyResult, refusal: _pq.PinRefusal) -> CredentialVerifyResult:
+    """``result`` turned into a rejection because its staged pin was not written:
+    it lost a race (``binding-mismatch``) or the store failed (``store-error``)."""
     return replace(
         result,
         ok=False,
         stage="pq_signature",
-        detail=conflict,
+        detail=refusal.detail,
         pq_status=_pq.PQ_FAILED,
-        pq_reason="binding-mismatch",
-        pq_detail=conflict,
+        pq_reason=refusal.reason,
+        pq_detail=refusal.detail,
         pq_key_source=None,
     )
+
+
+def _resolve_instant(now: object) -> datetime | None:
+    """``now`` as an offset-aware instant: ``None`` is the UTC wall clock, a string
+    is parsed as RFC 3339, a :class:`datetime` must carry an offset. ``None`` when
+    ``now`` names no instant."""
+    if now is None:
+        return datetime.now(UTC)
+    if isinstance(now, datetime):
+        return now if now.utcoffset() is not None else None
+    return parse_rfc3339_instant(now)
+
+
+def _inside_window(vc: dict[str, Any], instant: datetime) -> bool:
+    """Whether ``instant`` lies inside the credential's ``validFrom``..``validUntil``."""
+    start = parse_rfc3339_instant(vc.get("validFrom"))
+    end = parse_rfc3339_instant(vc.get("validUntil"))
+    return start is not None and end is not None and start <= instant <= end
 
 
 def verify_credential(
@@ -443,6 +479,7 @@ def verify_credential(
     pq_binding_store: BindingStore | None = None,
     pq_trust_inline_pub: bool = False,
     pq_pin_new: bool = False,
+    now: str | datetime | None = None,
 ) -> CredentialVerifyResult:
     """Verify the credential's Ed25519 proof under its ``issuer`` did:key, then what
     its optional post-quantum container must establish under ``pq_policy``.
@@ -453,8 +490,12 @@ def verify_credential(
       signature, a ``kid`` that does not match the key, an unknown ``alg`` or a
       malformed container rejects (stage ``pq_signature``). One that cannot be
       checked is accepted on the Ed25519 proof with ``pq_status="not-checked"``
-      and the reason. A key from the credential's own ``pub`` counts here and is
-      reported as ``pq_key_source="inline"``.
+      and the reason. Without a resolver, a key from the credential's own
+      ``pub`` counts here and is reported as ``pq_key_source="inline"``:
+      ``verified`` then means "some ML-DSA key signed this", not "the issuer's
+      key did"; read ``pq_key_source``. With a resolver that holds no key for
+      the issuer's ``kid``, such a signature is ``not-checked`` /
+      ``key-untrusted`` instead.
     * ``"pq-required"`` — a container must be present and an entry must verify
       under a key the verifier trusts for this issuer: one ``pq_key_resolver``
       returned or the one pinned for the issuer in ``pq_binding_store``. Missing
@@ -464,13 +505,28 @@ def verify_credential(
     ``pq_key_resolver(issuer, alg, kid)`` is asked for every entry with the
     credential's ``issuer``; its key wins over ``pub``. ``pq_binding_store`` is read
     under the ``issuer``; a pin makes ``auto`` as strict as ``pq-required`` for that
-    issuer. ``pq_trust_inline_pub=True`` lets a key from ``pub`` alone satisfy
-    ``pq-required`` (trust on first use). ``pq_pin_new=True`` pins the issuer's key
-    once the credential is accepted, and only then.
+    issuer. With a resolver or a store, ``issuer`` must be the canonical spelling
+    of its ``did:key`` (otherwise ``invalid-subject``). ``pq_trust_inline_pub=True``
+    lets a key from ``pub`` alone be trusted (trust on first use): it satisfies
+    ``pq-required`` and may be pinned.
 
-    Never raises for a bad credential. An unknown policy, a non-``bool`` switch,
-    ``pq_pin_new`` without a store, or a resolver/store argument under
-    ``"classical"`` raise ``ValueError``: they are mistakes in the call.
+    ``pq_pin_new=True`` pins the issuer's key once the credential is accepted, and
+    only then, and only when every entry verified under a key the verifier vouches
+    for (``resolver`` or already ``pinned``) or ``pq_trust_inline_pub=True``. A key
+    that only the credential's own ``pub`` vouches for is never pinned otherwise,
+    under ``auto`` as under ``pq-required``. This function checks signatures and,
+    for pinning only, the validity window at ``now`` (default: the UTC wall clock):
+    a credential outside its window is verified as usual but pins nothing. It does
+    not check revocation, the trusted issuers or anything else the admission gates
+    check, so enrol keys through a gate where you can. A pin is never replaced or
+    removed by verification: rotating an issuer's key is an operator action in the
+    store.
+
+    Never raises for a bad credential, nor for a binding store that raises (that is
+    a rejection, ``pq_reason="store-error"``). An unknown policy, a non-``bool``
+    switch, ``pq_pin_new`` without a store, a resolver/store argument under
+    ``"classical"`` or a ``now`` that names no instant raise ``ValueError``: they
+    are mistakes in the call.
     """
     opts = PQOptions.of(
         pq_policy=pq_policy,
@@ -479,12 +535,24 @@ def verify_credential(
         pq_trust_inline_pub=pq_trust_inline_pub,
         pq_pin_new=pq_pin_new,
     )
+    instant = _resolve_instant(now)
+    if instant is None:
+        raise ValueError(f"now {now!r} is not an RFC 3339 instant with offset")
     result = _verify(vc, opts)
     if not result.ok:
         opts.discard()
         return result
-    conflict = opts.commit()
-    return result if conflict is None else pin_conflict(result, conflict)
+    if opts.stage is not None and opts.stage.pending and not _inside_window(vc, instant):
+        # Signatures alone never enrol a key: an expired (or not yet valid)
+        # credential may carry a key the issuer has since replaced.
+        opts.discard()
+        note = (
+            "no pin was written: the credential is outside its validity window "
+            f"at {instant.isoformat()}"
+        )
+        return replace(result, pq_detail=f"{result.pq_detail}; {note}")
+    refusal = opts.commit()
+    return result if refusal is None else pin_conflict(result, refusal)
 
 
 def verify_credential_proof(
@@ -495,6 +563,7 @@ def verify_credential_proof(
     pq_binding_store: BindingStore | None = None,
     pq_trust_inline_pub: bool = False,
     pq_pin_new: bool = False,
+    now: str | datetime | None = None,
 ) -> bool:
     """True iff the VC's Ed25519 proof verifies under its ``issuer`` did:key over
     the JCS-canonical VC sans-``proof`` AND the optional post-quantum container is
@@ -507,6 +576,7 @@ def verify_credential_proof(
         pq_binding_store=pq_binding_store,
         pq_trust_inline_pub=pq_trust_inline_pub,
         pq_pin_new=pq_pin_new,
+        now=now,
     ).ok
 
 

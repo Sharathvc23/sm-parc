@@ -30,6 +30,7 @@ from tests.pq_support import (
     ISSUER_A_SK,
     ISSUER_B,
     ISSUER_B_SK,
+    NOW,
     PQ_SEED_A,
     PQ_SEED_B,
     container,
@@ -377,9 +378,13 @@ def test_verification_does_not_pin_by_default() -> None:
 def test_pin_new_pins_after_acceptance() -> None:
     store = _store()
     result = verify_credential(
-        credential(signer=pq_signer()), pq_binding_store=store, pq_pin_new=True
+        credential(signer=pq_signer()),
+        pq_binding_store=store,
+        pq_pin_new=True,
+        pq_key_resolver=resolver_for((ISSUER_A, pq_signer())),
+        now=NOW,
     )
-    assert result.ok
+    assert result.ok and result.pq_key_source == "resolver"
     pinned = store.get(ISSUER_A)
     assert pinned is not None and pinned.kid == kid_of(pq_signer())
 
@@ -398,7 +403,14 @@ def test_rejected_credential_leaves_no_pin() -> None:
 def test_pin_makes_auto_strict_for_that_issuer() -> None:
     store = _store()
     key_a = pq_signer()
-    verify_credential(credential(signer=key_a), pq_binding_store=store, pq_pin_new=True)
+    verify_credential(
+        credential(signer=key_a),
+        pq_binding_store=store,
+        pq_pin_new=True,
+        pq_key_resolver=resolver_for((ISSUER_A, key_a)),
+        now=NOW,
+    )
+    assert store.get(ISSUER_A) is not None
     legacy = verify_credential(credential(), pq_binding_store=store)
     assert not legacy.ok and legacy.pq_pin_required and legacy.pq_reason == "no-container"
     other = verify_credential(credential(signer=pq_signer(PQ_SEED_B)), pq_binding_store=store)
@@ -422,7 +434,11 @@ def test_lost_pin_race_rejects() -> None:
             raise BindingConflict(f"{subject} was pinned concurrently")
 
     result = verify_credential(
-        credential(signer=pq_signer()), pq_binding_store=Racing(), pq_pin_new=True
+        credential(signer=pq_signer()),
+        pq_binding_store=Racing(),
+        pq_pin_new=True,
+        pq_key_resolver=resolver_for((ISSUER_A, pq_signer())),
+        now=NOW,
     )
     assert not result.ok and result.stage == "pq_signature"
     assert (result.pq_status, result.pq_reason) == ("failed", "binding-mismatch")
@@ -433,8 +449,9 @@ def test_pin_stage_commit_refuses_a_conflicting_pin() -> None:
     stage = PinStage(store)
     stage.pin(ISSUER_A, pq_signer().alg, kid_of(pq_signer()))
     store.pin(ISSUER_A, pq_signer(PQ_SEED_B).alg, kid_of(pq_signer(PQ_SEED_B)))
-    reason = stage.commit()
-    assert reason is not None and "refusing" in reason
+    refusal = stage.commit()
+    assert refusal is not None
+    assert refusal.reason == "binding-mismatch" and "refusing" in refusal.detail
     assert store.get(ISSUER_A).kid == kid_of(pq_signer(PQ_SEED_B))
 
 

@@ -136,6 +136,17 @@ def test_a_pin_is_not_undone_by_a_missing_extra(no_extra: None) -> None:
     assert verify_credential(credential(), pq_binding_store=_Store()).ok
 
 
+def test_a_store_that_raises_is_a_rejection_without_the_extra(no_extra: None) -> None:
+    class Broken(_Store):
+        def get(self, subject: str) -> Any:
+            raise OSError("store unavailable")
+
+    for vc in (credential(), load_vector(HYBRID)["credential"]):
+        result = verify_credential(vc, pq_binding_store=Broken())
+        assert not result.ok and result.stage == "pq_signature"
+        assert (result.pq_status, result.pq_reason) == ("failed", "store-error")
+
+
 def test_issuing_a_hybrid_credential_needs_the_extra(no_extra: None) -> None:
     with pytest.raises(PQUnavailableError, match=r"sm-parc\[pq\]"):
         build_reputation_credential(

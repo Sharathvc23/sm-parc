@@ -182,10 +182,30 @@ result.pq_key_source  # "resolver" | "pinned" | "inline" | None
   checkable and wrong, but someone who can forge Ed25519 can strip or replace the
   container. Only `pq-required` with a resolver or a pin resists that. Read
   `pq_status`: `not-checked` is never `verified`.
+- **`verified` is not `trusted`: read `pq_key_source`.** Without a resolver, `auto`
+  reports a signature that verifies under the credential's own `pub` as `verified` /
+  `inline`: some ML-DSA key signed it, not necessarily the issuer's. With a resolver
+  that has no key for the issuer, the same signature is `not-checked` /
+  `key-untrusted`.
 - **Pinning.** `pq_binding_store` (an `sm_signing.BindingStore`) is read under the
-  issuer; a pin makes `auto` as strict as `pq-required` for that issuer. `pq_pin_new=True`
-  pins an issuer's key, and only after the agent is admitted. Pin or log keys early:
-  once Ed25519 can be forged, a binding is only as good as the record of it made before.
+  issuer; a pin makes `auto` as strict as `pq-required` for that issuer, including for
+  its credentials without the container. `pq_pin_new=True` pins an issuer's key only
+  after the agent is admitted, and only a key your resolver vouches for. A key that
+  only the credential's own `pub` carries is never pinned, under `auto` or
+  `pq-required`, unless you also pass `pq_trust_inline_pub=True`; then `pq_pin_new` is
+  trust on first use: the first accepted credential's key is pinned, whoever made it,
+  and is reported as `pinned` afterwards. Prefer pinning from a resolver fed by an
+  out-of-band record. Pin or log keys early: once Ed25519 can be forged, a binding is
+  only as good as the record of it made before.
+- **Enrol through a gate.** `verify_credential(..., pq_pin_new=True)` checks signatures
+  and, for the pin only, the validity window at `now` (default: your clock); it does not
+  check revocation or trusted issuers. The gates check everything first.
+- **Rotation is an operator action.** Verification never replaces or removes a pin. When
+  an issuer rotates its ML-DSA key, update or remove its pin in your store; until then its
+  new-key credentials fail with `binding-mismatch`.
+- **Errors.** A binding store that raises gives a rejection (`pq_signature`,
+  `pq_reason="store-error"`), not an exception. With a resolver or a store, `issuer` must
+  be the canonical spelling of its `did:key` (`invalid-subject` otherwise).
 - **Without the extra** the library imports and behaves as before; a container is
   reported `not-checked` / `backend-unavailable` under `auto` and rejected under
   `pq-required`.
@@ -283,8 +303,14 @@ API is unchanged apart from new optional keyword arguments. What can change for 
    value JCS cannot encode) and an `is_valid` that raises now give `malformed` instead of
    an exception. An exception from your `fetch` still reaches you.
 4. **Bounds before decoding.** An `issuer` longer than 64 characters, or a
-   `proof.proofValue` longer than 256, is rejected without being decoded. No credential
-   this package can issue comes near either bound.
+   `proof.proofValue` longer than 256, is rejected without being decoded, whether or not
+   the credential carries the post-quantum member. No credential this package can issue
+   comes near either bound.
+5. **The trusted-issuer check comes before the post-quantum check** at both gates, so a
+   credential that fails both now reports `untrusted_issuer`.
+6. **A pin is a commitment.** Once you pin an issuer's ML-DSA key, its credentials
+   without the post-quantum member are rejected under `auto` too. Credentials live for
+   weeks, so pin an issuer only once it issues hybrid credentials.
 
 ## Upgrading from 0.2.x to 0.3.0
 

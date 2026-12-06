@@ -73,7 +73,9 @@ attach an ML-DSA signature next to the Ed25519 proof, following the hybrid profi
   forge Ed25519. Only `pq-required` with a key the verifier trusts does.
 - **Keys belong to issuers.** The resolver is asked for the key of *this* credential's
   issuer, so a key trusted for one chapter never vouches for another, and a pin is
-  recorded per issuer and only after admission. Like every binding between an old
+  recorded per issuer, only after admission, and only for a key the verifier already
+  vouches for (a key carried only in the credential is pinned solely by an explicit
+  trust-on-first-use choice). Like every binding between an old
   identity and a new key, it is only as good as the record of it made before Ed25519
   falls; verifiers should pin or log early.
 
