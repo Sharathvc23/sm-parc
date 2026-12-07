@@ -255,3 +255,83 @@ def test_the_helper_rejects_a_malformed_map(trusted: Any, error: type[Exception]
 def test_the_helper_bounds_the_keys_per_issuer() -> None:
     with pytest.raises(ValueError, match="more than"):
         pq_issuer_key_resolver({ISSUER_A: [pub_of(pq_signer())] * 17})
+
+
+# ── the low-level check, and options built directly ────────────────
+
+SWITCHES = (True, 1, "yes")
+
+
+def _none(issuer: str, alg: str, kid: str) -> bytes | None:
+    """A caller-written resolver that never says "enrolled"."""
+    return None
+
+
+@pytest.mark.parametrize("switch", SWITCHES)
+def test_the_low_level_check_refuses_a_valid_attacker_container(switch: Any) -> None:
+    from sm_parc import pq as pq_module
+    from sm_parc.credential import _canonical_for
+
+    forged = _attack()
+    present, container = pq_module.find_container(forged)
+    assert present
+    with pytest.raises(ValueError, match=PQ_ISSUER_AWARE_MARKER):
+        pq_module.check(
+            present,
+            container,
+            _canonical_for(forged),
+            policy="pq-required",
+            resolver=_none,
+            binding_store=None,
+            subject=ISSUER_A,
+            trust_inline_pub=switch,
+        )
+
+
+@pytest.mark.parametrize("switch", SWITCHES)
+def test_options_built_directly_are_refused(switch: Any) -> None:
+    from sm_parc.credential import PQOptions, _verify
+
+    with pytest.raises(ValueError, match=PQ_ISSUER_AWARE_MARKER):
+        PQOptions("pq-required", _none, None, switch)
+    with pytest.raises(ValueError, match=PQ_ISSUER_AWARE_MARKER):
+        PQOptions.of(pq_policy="pq-required", pq_key_resolver=_none, pq_trust_inline_pub=switch)
+    # Options changed after they were built still meet the guard in the low-level check.
+    opts = PQOptions("pq-required", _none)
+    opts.trust_inline_pub = switch
+    with pytest.raises(ValueError, match=PQ_ISSUER_AWARE_MARKER):
+        _verify(_attack(), opts)
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"policy": "pq-optional"},
+        {"trust_inline_pub": 1},
+        {"policy": "classical", "resolver": _none},
+        {"policy": "classical", "trust_inline_pub": True},
+        {"resolver": "not callable"},
+        {"store": object()},
+        {"stage": object()},
+    ],
+)
+def test_options_built_directly_get_the_other_checks_too(kw: dict[str, Any]) -> None:
+    from sm_parc.credential import PQOptions
+
+    with pytest.raises(ValueError):
+        PQOptions(**kw)
+
+
+def test_options_built_directly_without_the_switch_or_without_a_resolver_are_accepted() -> None:
+    from sm_parc.credential import PQOptions
+
+    assert PQOptions("pq-required", _none).trust_inline_pub is False
+    assert PQOptions("pq-required", None, None, True).resolver is None
+
+
+def test_the_predicate_is_exported() -> None:
+    import sm_parc
+
+    assert "is_issuer_aware" in sm_parc.__all__
+    assert sm_parc.is_issuer_aware(_none) is False
+    assert sm_parc.is_issuer_aware(_enrolled()) is True

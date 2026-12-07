@@ -52,6 +52,7 @@ from .pq import (
     PQ_VERIFIED,
     PQKeyResolver,
     PQUnavailableError,
+    is_issuer_aware,
     pq_available,
     pq_issuer_key_resolver,
 )
@@ -90,6 +91,7 @@ __all__ = [
     "build_reputation_credential",
     "did_from_private_key",
     "inclusion_proof",
+    "is_issuer_aware",
     "parse_rfc3339_instant",
     "pq_available",
     "pq_issuer_key_resolver",

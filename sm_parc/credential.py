@@ -291,6 +291,18 @@ class CredentialVerifyResult:
         return None
 
 
+def _require_issuer_aware(resolver: object, trust_inline_pub: object) -> None:
+    """Raise ``ValueError`` when ``trust_inline_pub`` is truthy and ``resolver`` is
+    given but not marked issuer-aware. Any truthy switch counts as trust here."""
+    if trust_inline_pub and resolver is not None and not _pq.is_issuer_aware(resolver):
+        raise ValueError(
+            "pq_trust_inline_pub=True with a pq_key_resolver needs an issuer-aware resolver: "
+            "build it with sm_parc.pq_issuer_key_resolver(...), or set "
+            f"{_pq.PQ_ISSUER_AWARE_MARKER} = True on a resolver that never returns None for "
+            "an issuer it holds keys for"
+        )
+
+
 def _check_pq_args(
     pq_policy: object,
     pq_key_resolver: object,
@@ -300,6 +312,7 @@ def _check_pq_args(
 ) -> None:
     """Refuse a mistake in the call itself (never a property of the credential)."""
     _pq.check_policy(pq_policy)
+    _require_issuer_aware(pq_key_resolver, pq_trust_inline_pub)
     for name, value in (("pq_trust_inline_pub", pq_trust_inline_pub), ("pq_pin_new", pq_pin_new)):
         if not isinstance(value, bool):
             raise ValueError(f"{name} must be a bool")
@@ -317,17 +330,6 @@ def _check_pq_args(
     if pq_key_resolver is not None and not callable(pq_key_resolver):
         raise ValueError(
             "pq_key_resolver must be callable: (issuer, alg, kid) -> public key bytes or None"
-        )
-    if (
-        pq_trust_inline_pub
-        and pq_key_resolver is not None
-        and not _pq.is_issuer_aware(pq_key_resolver)
-    ):
-        raise ValueError(
-            "pq_trust_inline_pub=True with a pq_key_resolver needs an issuer-aware resolver: "
-            "build it with sm_parc.pq_issuer_key_resolver(...), or set "
-            f"{_pq.PQ_ISSUER_AWARE_MARKER} = True on a resolver that never returns None for "
-            "an issuer it holds keys for"
         )
     if pq_binding_store is not None and not (
         callable(getattr(pq_binding_store, "get", None))
@@ -353,6 +355,34 @@ class PQOptions:
     store: _pq.PinStage | _pq.GuardedStore | None = None
     trust_inline_pub: bool = False
     stage: _pq.PinStage | None = None
+
+    def __post_init__(self) -> None:
+        # Built directly, the options get the checks :meth:`of` makes on the same
+        # values: a mistake in the call raises, it never selects a weaker check.
+        _pq.check_policy(self.policy)
+        _require_issuer_aware(self.resolver, self.trust_inline_pub)
+        if not isinstance(self.trust_inline_pub, bool):
+            raise ValueError("trust_inline_pub must be a bool")
+        if self.policy == "classical":
+            for name, value in (
+                ("resolver", self.resolver),
+                ("store", self.store),
+                ("trust_inline_pub", self.trust_inline_pub),
+                ("stage", self.stage),
+            ):
+                if value not in (None, False):
+                    raise ValueError(f"{name} has no effect under policy 'classical'")
+        if self.resolver is not None and not callable(self.resolver):
+            raise ValueError(
+                "resolver must be callable: (issuer, alg, kid) -> public key bytes or None"
+            )
+        for name, value in (("store", self.store), ("stage", self.stage)):
+            if value is not None and not (
+                callable(getattr(value, "get", None)) and callable(getattr(value, "pin", None))
+            ):
+                raise ValueError(
+                    f"{name} must provide get(subject) and pin(subject, alg, kid, *, pub=None)"
+                )
 
     @classmethod
     def of(

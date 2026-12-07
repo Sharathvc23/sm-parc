@@ -258,6 +258,18 @@ makes `auto` as strict as `pq-required` for that issuer.
   `kid-mismatch`), never nothing. A caller may set the attribute on a resolver of
   their own that follows the same rule. Any other resolver combined with the opt-in
   raises `ValueError` at call time. The opt-in without a resolver is unchanged.
+- **The marker is a promise about behaviour.** It is a plain attribute: `functools.partial`,
+  a lambda and a bound method that wrap a marked resolver do not carry it, so the opt-in
+  with one of them raises `ValueError` (mark the wrapper yourself if it keeps the rule).
+  `functools.wraps` (`update_wrapper`) and `functools.lru_cache` copy it, so such a
+  wrapper must keep the rule: never swallow an exception the resolver raises, and never
+  return `None` for an issuer the resolver holds keys for. For a `kid` that is none of an
+  enrolled issuer's keys, `pq_issuer_key_resolver` answers with one of that issuer's
+  keys, so the entry fails `kid-mismatch`: the credential is rejected under `auto` as
+  under `pq-required`, and nothing is pinned. `is_issuer_aware(resolver)` tells whether a
+  resolver is marked; options built directly (`sm_parc.credential.PQOptions`) get the
+  same checks as the `pq_*` arguments, and the low-level `sm_parc.pq.check` treats any
+  truthy `trust_inline_pub` as trust for this check.
 - **Pinning (`pq_pin_new`).** Verification never writes a pin unless asked. When
   asked, it writes one only (a) after the whole verification has accepted the
   credential (for the admission gate: only when the agent is admitted), (b) when the

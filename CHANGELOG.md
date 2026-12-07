@@ -22,6 +22,22 @@ All notable changes to this project are documented here. The format follows
 - `pq_issuer_key_resolver(trusted)`: a resolver over `{issuer: [multibase ML-DSA
   public key, ...]}`, marked issuer-aware. For a listed issuer and an unknown `kid` it
   answers with one of that issuer's keys, so the entry fails (`kid-mismatch`).
+- `is_issuer_aware(resolver)`, exported from `sm_parc`: whether a resolver carries the
+  marker.
+
+### Fixed
+- **Options built directly are checked.** `sm_parc.credential.PQOptions(...)`
+  constructed by hand skipped every check `PQOptions.of` makes. Construction now
+  raises `ValueError` for an unknown policy, a non-bool switch, any `pq_*` setting
+  under `classical`, a resolver that is not callable, a store or stage without `get`
+  and `pin`, and trust on first use with an unmarked resolver (the low-level
+  `sm_parc.pq.check` already refused that last one, for any truthy switch). The
+  issuer-aware check now runs before the bool check, so a truthy non-bool switch with
+  an unmarked resolver gets the message that names the helper and the marker.
+- README and SPEC: `functools.partial`, lambdas and bound methods drop the marker (the
+  call then raises); `functools.wraps` and `lru_cache` copy it, so such a wrapper must
+  keep the contract. They also state what the helper does for an unknown `kid` of an
+  enrolled issuer (`kid-mismatch`, rejected under `auto` too).
 
 Stored vectors are byte-identical, and no vector configuration changed (none combines
 a resolver with `pq_trust_inline_pub`).
