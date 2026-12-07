@@ -265,7 +265,7 @@ result.pq_key_source  # "resolver" | "pinned" | "inline" | None
 ## Installation
 
 ```bash
-pip install sm-parc          # depends on sm-arp>=0.4.0,<0.5 (carries sm_arp.vrp)
+pip install sm-parc          # depends on sm-arp>=0.5.2,<0.6 (carries sm_arp.vrp)
 pip install 'sm-parc[pq]'    # optional: post-quantum (ML-DSA) signatures
 # working draft: pip install git+https://github.com/Sharathvc23/sm-parc.git
 ```
@@ -366,8 +366,9 @@ always present.
    longer "unbounded"; it is refused.
 7. **New `AdmissionResult.warnings`** — currently `["anchor_check_disabled"]` whenever
    `required_anchors` is empty. Log it; alert on it in production.
-8. Requires **sm-arp ≥ 0.4.0** (canonical bytes exclude `evidence.witness_signatures`, so
-   a real receipt stays verifiable after a counterparty co-signs it).
+8. Requires **sm-arp ≥ 0.5.2** (canonical bytes exclude `evidence.witness_signatures`, so
+   a real receipt stays verifiable after a counterparty co-signs it; and a small-order or
+   non-canonical counterparty key cannot corroborate a receipt).
 
 See [`examples/mint_and_admit.py`](./examples/mint_and_admit.py) for a runnable end-to-end
 demo (honest corroborated agent admitted; wash-trade agent rejected).

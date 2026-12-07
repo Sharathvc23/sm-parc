@@ -38,8 +38,11 @@ dependencies = [
     # The canonical ARP + VRP impl. PARC composes sm_arp.vrp (behavioral_merkle_root,
     # nanda-rep/0.2 corroborated scoring, ledger build/verify) from the public PyPI
     # package; 0.4.0 excludes evidence.witness_signatures from the canonical bytes, so
-    # a real ARP receipt stays verifiable after a counterparty co-signs it.
-    "sm-arp>=0.4.0,<0.5",
+    # a real ARP receipt stays verifiable after a counterparty co-signs it. 0.5.2 is
+    # the floor because it refuses small-order and non-canonical Ed25519 keys: under
+    # 0.4.0 a receipt naming the neutral-point did as its counterparty counted as
+    # corroborated with a constant witness signature, with no real counterparty.
+    "sm-arp>=0.5.2,<0.6",
 ]
 
 [project.urls]
