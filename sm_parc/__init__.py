@@ -41,6 +41,7 @@ from .disclosure import InclusionProof, inclusion_proof, verify_inclusion
 from .pq import (
     PQ_EXTENSION_KEY,
     PQ_FAILED,
+    PQ_ISSUER_AWARE_MARKER,
     PQ_KEY_INLINE,
     PQ_KEY_PINNED,
     PQ_KEY_RESOLVER,
@@ -51,7 +52,9 @@ from .pq import (
     PQ_VERIFIED,
     PQKeyResolver,
     PQUnavailableError,
+    is_issuer_aware,
     pq_available,
+    pq_issuer_key_resolver,
 )
 
 # Derived from installed distribution metadata, never hand-maintained. A literal
@@ -67,6 +70,7 @@ except _PackageNotFoundError:  # running from a source tree, not installed
 __all__ = [
     "PQ_EXTENSION_KEY",
     "PQ_FAILED",
+    "PQ_ISSUER_AWARE_MARKER",
     "PQ_KEY_INLINE",
     "PQ_KEY_PINNED",
     "PQ_KEY_RESOLVER",
@@ -87,8 +91,10 @@ __all__ = [
     "build_reputation_credential",
     "did_from_private_key",
     "inclusion_proof",
+    "is_issuer_aware",
     "parse_rfc3339_instant",
     "pq_available",
+    "pq_issuer_key_resolver",
     "pq_signing_input",
     "subject_severed_score",
     "verify_credential",

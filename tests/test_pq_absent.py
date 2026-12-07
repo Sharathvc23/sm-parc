@@ -23,10 +23,12 @@ import pytest
 import sm_parc
 from sm_parc import (
     PQ_EXTENSION_KEY,
+    PQ_ISSUER_AWARE_MARKER,
     PQUnavailableError,
     admit,
     build_reputation_credential,
     pq_available,
+    pq_issuer_key_resolver,
     pq_signing_input,
     verify_credential,
 )
@@ -188,3 +190,23 @@ def test_the_container_member_name() -> None:
 @pytest.mark.skipif(os.environ.get(EXPECT_NO_PQ_ENV) != "1", reason="only in the no-extra CI run")
 def test_the_no_extra_run_really_has_no_extra() -> None:
     assert pq_available() is False
+
+
+def test_without_the_extra_trust_on_first_use_still_needs_an_issuer_aware_resolver(
+    no_extra: None,
+) -> None:
+    vc = load_vector(HYBRID)["credential"]
+
+    def bare(issuer: str, alg: str, kid: str) -> bytes | None:
+        return None
+
+    with pytest.raises(ValueError, match="pq_issuer_key_resolver"):
+        verify_credential(vc, pq_key_resolver=bare, pq_trust_inline_pub=True)
+    setattr(bare, PQ_ISSUER_AWARE_MARKER, True)
+    result = verify_credential(vc, pq_key_resolver=bare, pq_trust_inline_pub=True)
+    assert result.ok and (result.pq_status, result.pq_reason) == (
+        "not-checked",
+        "backend-unavailable",
+    )
+    with pytest.raises(PQUnavailableError):
+        pq_issuer_key_resolver({ISSUER_A: []})

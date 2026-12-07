@@ -4,7 +4,45 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.4.0] — Unreleased
+## [0.4.1] — Unreleased
+
+### Changed
+- **Trust on first use needs an issuer-aware resolver** (a tightening of an opt-in
+  path, `SPEC.md` §3.4). `pq_trust_inline_pub=True` together with a `pq_key_resolver`
+  now raises `ValueError` unless the resolver carries `__sm_pq_issuer_aware__ = True`
+  (`PQ_ISSUER_AWARE_MARKER`). A resolver that returned `None` for an enrolled issuer's
+  unknown `kid` let a credential's own `pub` stand in for the enrolled key: accepted,
+  counted under `pq-required`, and pinned with `pq_pin_new`. The opt-in without a
+  resolver is unchanged, and so is every verdict on the default path.
+- `pq_verified` (on `CredentialVerifyResult` and `AdmissionResult`) is `None`, not
+  `True`, for a signature that verified only under the credential's own `pub`
+  (`pq_key_source == "inline"`). `pq_status` still says `verified`.
+
+### Added
+- `pq_issuer_key_resolver(trusted)`: a resolver over `{issuer: [multibase ML-DSA
+  public key, ...]}`, marked issuer-aware. For a listed issuer and an unknown `kid` it
+  answers with one of that issuer's keys, so the entry fails (`kid-mismatch`).
+- `is_issuer_aware(resolver)`, exported from `sm_parc`: whether a resolver carries the
+  marker.
+
+### Fixed
+- **Options built directly are checked.** `sm_parc.credential.PQOptions(...)`
+  constructed by hand skipped every check `PQOptions.of` makes. Construction now
+  raises `ValueError` for an unknown policy, a non-bool switch, any `pq_*` setting
+  under `classical`, a resolver that is not callable, a store or stage without `get`
+  and `pin`, and trust on first use with an unmarked resolver (the low-level
+  `sm_parc.pq.check` already refused that last one, for any truthy switch). The
+  issuer-aware check now runs before the bool check, so a truthy non-bool switch with
+  an unmarked resolver gets the message that names the helper and the marker.
+- README and SPEC: `functools.partial`, lambdas and bound methods drop the marker (the
+  call then raises); `functools.wraps` and `lru_cache` copy it, so such a wrapper must
+  keep the contract. They also state what the helper does for an unknown `kid` of an
+  enrolled issuer (`kid-mismatch`, rejected under `auto` too).
+
+Stored vectors are byte-identical, and no vector configuration changed (none combines
+a resolver with `pq_trust_inline_pub`).
+
+## [0.4.0] — 2026-12-06
 
 Optional post-quantum signatures on reputation credentials. Additive: a credential
 issued without a post-quantum signer is byte-for-byte what 0.3.0 produced, and the

@@ -151,7 +151,8 @@ def test_default_policy_is_auto_and_reports_inline_key() -> None:
         "verified",
         "inline",
     )
-    assert result.pq_verified is True
+    # Only the credential's own pub vouches for the key: not "verified by a trusted key".
+    assert result.pq_verified is None
 
 
 def test_classical_policy_ignores_the_container() -> None:
