@@ -4,7 +4,47 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.4.1] — Unreleased
+## [0.4.2] — Unreleased
+
+### Fixed
+- **Pointer-mode admission skipped two checks of `SPEC.md` §4.4.**
+  `admit_over_published_ledger` recomputed only the ledger-wide `reputation_score`. The
+  signed `validity_rate` and `corroboration_rate` were taken on trust (step 16), and
+  `policy.min_validity_rate` was never applied (step 17): a credential with a wrong
+  validity rate, or one below the policy minimum, was admitted. Both rates are now
+  recomputed from the fetched ledger (`score_mismatch`) and the validity threshold is
+  applied (`below_threshold`).
+- **Issuer keys that identify nobody.** A credential whose `issuer` is a small-order
+  Ed25519 `did:key` verified with the constant proof `R = identity, S = 0` whatever it
+  claimed. Such keys, and non-canonical ones (y ≥ p), are now refused
+  (`sm_parc.credential.ed25519_key_problem`).
+- **`proofValue` must be canonical base64.** Characters outside the alphabet (a newline,
+  `*`) were skipped, so one proof had many spellings.
+- **Integers beyond 2^53.** The pinned `jcs` 0.2 rounded such integers to the nearest
+  double, so two credentials that differ in one large integer had the same signature.
+  The dependency is now `jcs>=0.3,<0.4`, which refuses them: such a credential cannot be
+  built, and does not verify.
+- **Corroboration under a key that identifies nobody** (present before 0.4.2). The pin
+  `sm-arp>=0.4.0,<0.5` resolved sm-arp 0.4.0, whose `is_corroborated` accepted a receipt
+  naming the neutral-point did as its counterparty with the constant witness signature:
+  an agent alone raised its `nanda-rep/0.2` score from 0 to 50 and was admitted. The
+  dependency is now `sm-arp>=0.5.2,<0.6`, which refuses small-order and non-canonical
+  keys.
+- **A ledger that repeats a receipt** (present before 0.4.2). The Merkle root duplicates
+  the last node of an odd level, so `[a, b, c, c]` has the root of `[a, b, c]`, and the
+  repeat raised the recomputed score; both gates admitted it. A ledger that lists the
+  same `(issuer_did, receipt_id)` twice is now `malformed`, in inline and pointer mode,
+  checked right after the receipt count.
+
+### Tests
+- Every small-order and non-canonical key, canonical base64, the pointer-mode rates and
+  threshold, inclusive thresholds and windows, the tolerance in both directions, and
+  inclusion proofs at every index checked against an independent Merkle implementation.
+- The sm-arp pin, self-corroboration under the neutral-point key, and repeated receipts
+  in both gates (at the end, anywhere, and under one id with other bytes); a receipt id
+  shared by two issuers is not a repeat.
+
+## [0.4.1] — 2026-12-07
 
 ### Changed
 - **Trust on first use needs an issuer-aware resolver** (a tightening of an opt-in

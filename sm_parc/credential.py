@@ -89,6 +89,42 @@ def did_from_private_key(sk_bytes: bytes) -> str:
     return "did:key:z" + base58.b58encode(_DID_PREFIX + pk).decode("ascii")
 
 
+#: The y-coordinates (bit 255, the sign of x, cleared) of the eight edwards25519
+#: points of order 1, 2, 4 or 8, with the non-canonical encodings ``p`` and
+#: ``p + 1``: with either sign bit, the 14 encodings of a small-order point. No
+#: private key exists for such a point, and one constant signature verifies every
+#: message under it.
+_SMALL_ORDER_Y = frozenset(
+    bytes.fromhex(encoded)
+    for encoded in (
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    )
+)
+
+
+def ed25519_key_problem(public_key: bytes) -> str | None:
+    """Why ``public_key`` is refused as an issuer's Ed25519 key, or ``None``.
+
+    Refused: anything but 32 bytes, a small-order point (it identifies nobody),
+    and a y-coordinate that is not below 2^255 - 19 (RFC 8032 §5.1.3 makes its
+    decoding fail; libraries that reduce it instead would disagree with ones that
+    do not).
+    """
+    if len(public_key) != 32:
+        return f"an Ed25519 public key is 32 bytes, got {len(public_key)}"
+    if bytes(public_key[:31]) + bytes([public_key[31] & 0x7F]) in _SMALL_ORDER_Y:
+        return "Ed25519 public key is a small-order point; it identifies nobody"
+    if int.from_bytes(public_key, "little") & ((1 << 255) - 1) >= 2**255 - 19:
+        return "Ed25519 public key is not canonically encoded (y >= p)"
+    return None
+
+
 def _pubkey_from_did(did_key: str) -> Ed25519PublicKey:
     if len(did_key) > _MAX_ISSUER_CHARS:
         raise ValueError("did:key is longer than any Ed25519 did:key")
@@ -97,6 +133,9 @@ def _pubkey_from_did(did_key: str) -> Ed25519PublicKey:
     decoded = base58.b58decode(did_key[len("did:key:z") :])
     if len(decoded) != 34 or decoded[:2] != _DID_PREFIX:
         raise ValueError("not a did:key Ed25519 record")
+    problem = ed25519_key_problem(decoded[2:])
+    if problem is not None:
+        raise ValueError(problem)
     return Ed25519PublicKey.from_public_bytes(decoded[2:])
 
 
@@ -429,7 +468,11 @@ def _classical(vc: object) -> tuple[bool, str]:
         return False, "proof.proofValue is longer than any Ed25519 signature"
     try:
         pubkey = _pubkey_from_did(issuer)
-        pubkey.verify(base64.b64decode(proof_value), _canonical_bytes_for_signing(vc))
+        # validate=True: one spelling per proof (characters outside the base64
+        # alphabet are refused, not skipped).
+        pubkey.verify(
+            base64.b64decode(proof_value, validate=True), _canonical_bytes_for_signing(vc)
+        )
     except (InvalidSignature, ValueError):
         return False, "credential proof does not verify"
     except Exception:

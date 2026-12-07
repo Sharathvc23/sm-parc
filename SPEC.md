@@ -76,7 +76,13 @@ own principal, `issuer_did == principal_did` and the distinction collapses.)
 `issuer` is the originating chapter (self-attested) or a credentialed auditor. The `proof` is `Ed25519Signature2020`: an Ed25519 signature,
 base64 in `proof.proofValue`, over the RFC 8785 (JCS) canonical bytes of the VC with
 `proof` removed — the same canonical signing path as ARP/DAT. A verifier MUST verify
-the proof under the `issuer` did:key.
+the proof under the `issuer` did:key. It MUST refuse an issuer key that encodes a point
+of small order (one of the 14 encodings of the eight points of order 1, 2, 4 or 8) or
+whose y-coordinate is not below 2^255 − 19 (RFC 8032 §5.1.3): one constant signature
+verifies every message under a small-order key. `proofValue` MUST be canonical base64
+(padded, no characters outside the alphabet). Integers in the credential MUST lie within
+±(2^53 − 1) (RFC 8785 §3.2.2.3, I-JSON); a value outside cannot be canonicalized, so
+such a credential cannot be signed or verified.
 
 ### 3.1 Inline vs pointer mode
 
@@ -402,7 +408,11 @@ decision. Every result also carries the post-quantum report of §3.4.
 
 A presented or fetched ledger that the verifier cannot process (a receipt that is not
 an object, values that cannot be ordered or canonicalized) MUST be rejected
-(`malformed`); the gate MUST NOT raise on it. A binding store that raises is a
+(`malformed`); the gate MUST NOT raise on it. So MUST a ledger that lists the same
+receipt (the same `issuer_did` and `receipt_id`) more than once, checked right after
+step 12, in both modes: the Merkle root duplicates the last node of an odd level, so
+a ledger with its last receipt repeated has the same root as the ledger without it,
+and the repeat would add its weight to the recomputed score again. A binding store that raises is a
 rejection too (`pq_signature`, reason `store-error`; §3.4). An error from the caller's
 `fetch` is a transport failure and is not converted; it is the only exception the
 gate lets through.

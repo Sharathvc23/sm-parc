@@ -17,7 +17,8 @@ recomputation of the ledger:
      ``nanda-rep/0.2`` — a credential carrying the un-corroborated ``nanda-rep/0.1``
      score is rejected (``scoring_method_unsupported``);
   6. the presented ledger is within the execution budget, recomputable, its receipt
-     count matches the credential's signed ``receipt_count`` (no withholding), and
+     count matches the credential's signed ``receipt_count`` (no withholding), it
+     lists no receipt twice, and
      every receipt was issued BY the subject (inline mode — a ledger earned by
      another agent cannot be attached to this subject's credential);
   7. the ledger recomputes to the VC's ``behavioral_merkle_root`` and the
@@ -530,6 +531,9 @@ def _admit_inline_ledger(
                 "count_mismatch",
                 f"count {subject.get('receipt_count')} != {len(receipts)} presented",
             )
+        repeated = _repeated_receipt(receipts)
+        if repeated is not None:
+            return AdmissionResult(False, "malformed", f"presented ledger repeats {repeated}")
         # 6c. Subject binding: an inline ledger is the subject's OWN history, so every
         # receipt MUST have been issued by the subject. Without this, a ledger earned
         # by agent Y (and honestly signed over by the issuer) could be presented under
@@ -600,6 +604,24 @@ def _admit_inline_ledger(
         return AdmissionResult(False, "below_threshold", "validity_rate below policy minimum")
 
     return AdmissionResult.admitted()
+
+
+def _repeated_receipt(receipts: list[dict[str, Any]]) -> str | None:
+    """The first ``(issuer_did, receipt_id)`` listed twice, as text, or ``None``.
+
+    ``behavioral_merkle_root`` duplicates the last node of an odd level, so a ledger
+    and the same ledger with its last receipt repeated have the SAME root, and each
+    repeat adds that receipt's weight to the recomputed score again. A receipt is
+    unique per issuer (ARP §11.1), so both gates refuse a ledger that repeats one
+    rather than recompute it (the check sm-arp's ``verify_ledger`` makes since 0.5.2).
+    """
+    seen: set[tuple[str, str]] = set()
+    for r in receipts:
+        key = (str(r.get("issuer_did")), str(r.get("receipt_id")))
+        if key in seen:
+            return f"receipt {key[1][:80]!r} from {key[0][:80]!r}"
+        seen.add(key)
+    return None
 
 
 def _involves_anchor(
@@ -773,6 +795,9 @@ def _admit_pointer_ledger(
             "count_mismatch",
             f"count {subject.get('receipt_count')} != {len(receipts)} fetched",
         )
+    repeated = _repeated_receipt(receipts)
+    if repeated is not None:
+        return AdmissionResult(False, "malformed", f"fetched ledger repeats {repeated}")
     # 4a. Curated-ledger stopgap: the fetched ledger MUST involve at least one
     # known-honest anchor, else it is treated as incomplete (defeats the trivial
     # "publish my ring with no honest anchor" laundering). Disabled when the policy
@@ -788,6 +813,27 @@ def _admit_pointer_ledger(
         return AdmissionResult(
             False, "score_mismatch", "ledger-wide reputation_score does not recompute"
         )
+    # SPEC §4.4 step 16 holds the signed validity_rate and corroboration_rate to the
+    # fetched ledger as well, and step 17 applies min_validity_rate. Before 0.4.2
+    # pointer mode recomputed only the score, so both rates were taken on trust and
+    # the validity threshold was never applied.
+    if (
+        abs(validity_rate(receipts, is_valid=is_valid) - float(subject.get("validity_rate", 0)))
+        > policy.score_tolerance
+    ):
+        return AdmissionResult(
+            False, "score_mismatch", "ledger-wide validity_rate does not recompute"
+        )
+    if (
+        abs(
+            corroboration_rate(receipts, is_valid=is_valid)
+            - float(subject.get("corroboration_rate", 0))
+        )
+        > policy.score_tolerance
+    ):
+        return AdmissionResult(
+            False, "score_mismatch", "ledger-wide corroboration_rate does not recompute"
+        )
 
     # 5. The gate DERIVES the subject's severed score over the full graph — an
     # isolated ring member lands at 0 here, computed by the gate, not attested.
@@ -798,6 +844,8 @@ def _admit_pointer_ledger(
             "below_threshold",
             f"subject's collusion-severed score {severed:g} < {policy.min_reputation_score:g}",
         )
+    if float(subject.get("validity_rate", 0)) < policy.min_validity_rate:
+        return AdmissionResult(False, "below_threshold", "validity_rate below policy minimum")
 
     return AdmissionResult.admitted()
 
