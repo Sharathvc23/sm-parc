@@ -788,6 +788,27 @@ def _admit_pointer_ledger(
         return AdmissionResult(
             False, "score_mismatch", "ledger-wide reputation_score does not recompute"
         )
+    # SPEC §4.4 step 16 holds the signed validity_rate and corroboration_rate to the
+    # fetched ledger as well, and step 17 applies min_validity_rate. Before 0.4.2
+    # pointer mode recomputed only the score, so both rates were taken on trust and
+    # the validity threshold was never applied.
+    if (
+        abs(validity_rate(receipts, is_valid=is_valid) - float(subject.get("validity_rate", 0)))
+        > policy.score_tolerance
+    ):
+        return AdmissionResult(
+            False, "score_mismatch", "ledger-wide validity_rate does not recompute"
+        )
+    if (
+        abs(
+            corroboration_rate(receipts, is_valid=is_valid)
+            - float(subject.get("corroboration_rate", 0))
+        )
+        > policy.score_tolerance
+    ):
+        return AdmissionResult(
+            False, "score_mismatch", "ledger-wide corroboration_rate does not recompute"
+        )
 
     # 5. The gate DERIVES the subject's severed score over the full graph — an
     # isolated ring member lands at 0 here, computed by the gate, not attested.
@@ -798,6 +819,8 @@ def _admit_pointer_ledger(
             "below_threshold",
             f"subject's collusion-severed score {severed:g} < {policy.min_reputation_score:g}",
         )
+    if float(subject.get("validity_rate", 0)) < policy.min_validity_rate:
+        return AdmissionResult(False, "below_threshold", "validity_rate below policy minimum")
 
     return AdmissionResult.admitted()
 
