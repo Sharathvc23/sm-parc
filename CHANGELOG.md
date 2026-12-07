@@ -24,11 +24,25 @@ All notable changes to this project are documented here. The format follows
   double, so two credentials that differ in one large integer had the same signature.
   The dependency is now `jcs>=0.3,<0.4`, which refuses them: such a credential cannot be
   built, and does not verify.
+- **Corroboration under a key that identifies nobody** (present before 0.4.2). The pin
+  `sm-arp>=0.4.0,<0.5` resolved sm-arp 0.4.0, whose `is_corroborated` accepted a receipt
+  naming the neutral-point did as its counterparty with the constant witness signature:
+  an agent alone raised its `nanda-rep/0.2` score from 0 to 50 and was admitted. The
+  dependency is now `sm-arp>=0.5.2,<0.6`, which refuses small-order and non-canonical
+  keys.
+- **A ledger that repeats a receipt** (present before 0.4.2). The Merkle root duplicates
+  the last node of an odd level, so `[a, b, c, c]` has the root of `[a, b, c]`, and the
+  repeat raised the recomputed score; both gates admitted it. A ledger that lists the
+  same `(issuer_did, receipt_id)` twice is now `malformed`, in inline and pointer mode,
+  checked right after the receipt count.
 
 ### Tests
 - Every small-order and non-canonical key, canonical base64, the pointer-mode rates and
   threshold, inclusive thresholds and windows, the tolerance in both directions, and
   inclusion proofs at every index checked against an independent Merkle implementation.
+- The sm-arp pin, self-corroboration under the neutral-point key, and repeated receipts
+  in both gates (at the end, anywhere, and under one id with other bytes); a receipt id
+  shared by two issuers is not a repeat.
 
 ## [0.4.1] — 2026-12-07
 

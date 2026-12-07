@@ -408,7 +408,11 @@ decision. Every result also carries the post-quantum report of §3.4.
 
 A presented or fetched ledger that the verifier cannot process (a receipt that is not
 an object, values that cannot be ordered or canonicalized) MUST be rejected
-(`malformed`); the gate MUST NOT raise on it. A binding store that raises is a
+(`malformed`); the gate MUST NOT raise on it. So MUST a ledger that lists the same
+receipt (the same `issuer_did` and `receipt_id`) more than once, checked right after
+step 12, in both modes: the Merkle root duplicates the last node of an odd level, so
+a ledger with its last receipt repeated has the same root as the ledger without it,
+and the repeat would add its weight to the recomputed score again. A binding store that raises is a
 rejection too (`pq_signature`, reason `store-error`; §3.4). An error from the caller's
 `fetch` is a transport failure and is not converted; it is the only exception the
 gate lets through.
