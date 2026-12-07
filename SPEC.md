@@ -76,7 +76,13 @@ own principal, `issuer_did == principal_did` and the distinction collapses.)
 `issuer` is the originating chapter (self-attested) or a credentialed auditor. The `proof` is `Ed25519Signature2020`: an Ed25519 signature,
 base64 in `proof.proofValue`, over the RFC 8785 (JCS) canonical bytes of the VC with
 `proof` removed — the same canonical signing path as ARP/DAT. A verifier MUST verify
-the proof under the `issuer` did:key.
+the proof under the `issuer` did:key. It MUST refuse an issuer key that encodes a point
+of small order (one of the 14 encodings of the eight points of order 1, 2, 4 or 8) or
+whose y-coordinate is not below 2^255 − 19 (RFC 8032 §5.1.3): one constant signature
+verifies every message under a small-order key. `proofValue` MUST be canonical base64
+(padded, no characters outside the alphabet). Integers in the credential MUST lie within
+±(2^53 − 1) (RFC 8785 §3.2.2.3, I-JSON); a value outside cannot be canonicalized, so
+such a credential cannot be signed or verified.
 
 ### 3.1 Inline vs pointer mode
 

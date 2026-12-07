@@ -4,7 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.4.1] — Unreleased
+## [0.4.2] — Unreleased
+
+### Fixed
+- **Pointer-mode admission skipped two checks of `SPEC.md` §4.4.**
+  `admit_over_published_ledger` recomputed only the ledger-wide `reputation_score`. The
+  signed `validity_rate` and `corroboration_rate` were taken on trust (step 16), and
+  `policy.min_validity_rate` was never applied (step 17): a credential with a wrong
+  validity rate, or one below the policy minimum, was admitted. Both rates are now
+  recomputed from the fetched ledger (`score_mismatch`) and the validity threshold is
+  applied (`below_threshold`).
+- **Issuer keys that identify nobody.** A credential whose `issuer` is a small-order
+  Ed25519 `did:key` verified with the constant proof `R = identity, S = 0` whatever it
+  claimed. Such keys, and non-canonical ones (y ≥ p), are now refused
+  (`sm_parc.credential.ed25519_key_problem`).
+- **`proofValue` must be canonical base64.** Characters outside the alphabet (a newline,
+  `*`) were skipped, so one proof had many spellings.
+- **Integers beyond 2^53.** The pinned `jcs` 0.2 rounded such integers to the nearest
+  double, so two credentials that differ in one large integer had the same signature.
+  The dependency is now `jcs>=0.3,<0.4`, which refuses them: such a credential cannot be
+  built, and does not verify.
+
+### Tests
+- Every small-order and non-canonical key, canonical base64, the pointer-mode rates and
+  threshold, inclusive thresholds and windows, the tolerance in both directions, and
+  inclusion proofs at every index checked against an independent Merkle implementation.
+
+## [0.4.1] — 2026-12-07
 
 ### Changed
 - **Trust on first use needs an issuer-aware resolver** (a tightening of an opt-in
