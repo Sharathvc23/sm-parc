@@ -243,7 +243,21 @@ makes `auto` as strict as `pq-required` for that issuer.
   under `pq-required` it rejects. Without a resolver, `auto` counts such a signature
   as `verified` with `pq_key_source = inline`, which means "some ML-DSA key signed
   this", not "the issuer's key did". `pq_trust_inline_pub` makes the in-credential key
-  count in both cases.
+  count in both cases. `pq_verified` is `True` only for a key from the resolver or a
+  pin; for an inline-only key it is `None`, while `pq_status` still says `verified`.
+- **Trust on first use needs a resolver that can say "enrolled".** Trust on first use
+  applies only to an issuer the verifier has no key for and no pin. A resolver that
+  returns nothing for an enrolled issuer's unknown `kid` cannot be told apart from one
+  that has never heard of the issuer, and the opt-in would then let the credential's
+  own `pub` stand in for the enrolled key (accepted, counted under `pq-required`,
+  pinned with `pq_pin_new`). So `pq_trust_inline_pub=True` together with a resolver is
+  honoured only when the resolver is marked issuer-aware: its attribute
+  `__sm_pq_issuer_aware__` is `True`. `pq_issuer_key_resolver(trusted)` builds one from
+  `{issuer: [multibase ML-DSA public key, ...]}`; for a listed issuer and a `kid` it
+  does not hold it answers with one of that issuer's keys (the entry fails
+  `kid-mismatch`), never nothing. A caller may set the attribute on a resolver of
+  their own that follows the same rule. Any other resolver combined with the opt-in
+  raises `ValueError` at call time. The opt-in without a resolver is unchanged.
 - **Pinning (`pq_pin_new`).** Verification never writes a pin unless asked. When
   asked, it writes one only (a) after the whole verification has accepted the
   credential (for the admission gate: only when the agent is admitted), (b) when the

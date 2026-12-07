@@ -4,7 +4,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.4.0] — Unreleased
+## [0.4.1] — Unreleased
+
+### Changed
+- **Trust on first use needs an issuer-aware resolver** (a tightening of an opt-in
+  path, `SPEC.md` §3.4). `pq_trust_inline_pub=True` together with a `pq_key_resolver`
+  now raises `ValueError` unless the resolver carries `__sm_pq_issuer_aware__ = True`
+  (`PQ_ISSUER_AWARE_MARKER`). A resolver that returned `None` for an enrolled issuer's
+  unknown `kid` let a credential's own `pub` stand in for the enrolled key: accepted,
+  counted under `pq-required`, and pinned with `pq_pin_new`. The opt-in without a
+  resolver is unchanged, and so is every verdict on the default path.
+- `pq_verified` (on `CredentialVerifyResult` and `AdmissionResult`) is `None`, not
+  `True`, for a signature that verified only under the credential's own `pub`
+  (`pq_key_source == "inline"`). `pq_status` still says `verified`.
+
+### Added
+- `pq_issuer_key_resolver(trusted)`: a resolver over `{issuer: [multibase ML-DSA
+  public key, ...]}`, marked issuer-aware. For a listed issuer and an unknown `kid` it
+  answers with one of that issuer's keys, so the entry fails (`kid-mismatch`).
+
+Stored vectors are byte-identical, and no vector configuration changed (none combines
+a resolver with `pq_trust_inline_pub`).
+
+## [0.4.0] — 2026-12-06
 
 Optional post-quantum signatures on reputation credentials. Additive: a credential
 issued without a post-quantum signer is byte-for-byte what 0.3.0 produced, and the

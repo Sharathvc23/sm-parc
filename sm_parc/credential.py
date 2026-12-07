@@ -277,7 +277,13 @@ class CredentialVerifyResult:
 
     @property
     def pq_verified(self) -> bool | None:
-        """``True`` verified, ``False`` failed, ``None`` not checked."""
+        """``True`` verified under a key the verifier vouches for
+        (``pq_key_source`` ``resolver`` or ``pinned``), ``False`` failed, ``None``
+        otherwise: not checked, or verified only under the credential's own ``pub``
+        (``pq_key_source == "inline"``), which anyone who can forge the Ed25519
+        proof can produce. ``pq_status`` still says ``verified`` for the latter."""
+        if self.pq_status == _pq.PQ_VERIFIED and self.pq_key_source == _pq.PQ_KEY_INLINE:
+            return None
         if self.pq_status == _pq.PQ_VERIFIED:
             return True
         if self.pq_status == _pq.PQ_FAILED:
@@ -311,6 +317,17 @@ def _check_pq_args(
     if pq_key_resolver is not None and not callable(pq_key_resolver):
         raise ValueError(
             "pq_key_resolver must be callable: (issuer, alg, kid) -> public key bytes or None"
+        )
+    if (
+        pq_trust_inline_pub
+        and pq_key_resolver is not None
+        and not _pq.is_issuer_aware(pq_key_resolver)
+    ):
+        raise ValueError(
+            "pq_trust_inline_pub=True with a pq_key_resolver needs an issuer-aware resolver: "
+            "build it with sm_parc.pq_issuer_key_resolver(...), or set "
+            f"{_pq.PQ_ISSUER_AWARE_MARKER} = True on a resolver that never returns None for "
+            "an issuer it holds keys for"
         )
     if pq_binding_store is not None and not (
         callable(getattr(pq_binding_store, "get", None))

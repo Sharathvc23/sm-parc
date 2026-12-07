@@ -86,7 +86,8 @@ GATES = [
 def test_hybrid_credential_admitted_with_pq_report(make: Any, gate: Any) -> None:
     result = gate(make(signer=pq_signer()))
     assert result.ok and result.stage == "admitted"
-    assert result.pq_present and result.pq_verified is True
+    # An inline-only key is never reported as verified by a trusted key.
+    assert result.pq_present and result.pq_verified is None
     assert (result.pq_status, result.pq_reason, result.pq_key_source) == (
         "verified",
         "verified",

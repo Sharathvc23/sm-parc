@@ -25,6 +25,7 @@ from sm_parc import (
     AdmissionResult,
     admit,
     admit_over_published_ledger,
+    pq_issuer_key_resolver,
     verify_credential,
 )
 from sm_parc.credential import _canonical_for
@@ -35,6 +36,7 @@ from tests.pq_support import (
     ISSUER_B,
     NOW,
     PQ_SEED_A,
+    PQ_SEED_B,
     SUBJECT,
     always,
     credential,
@@ -43,6 +45,7 @@ from tests.pq_support import (
     ledger,
     policy,
     pq_signer,
+    pub_of,
     require_pq,
     resolver_for,
 )
@@ -196,8 +199,16 @@ def test_resolver_with_no_key_for_the_issuer_makes_the_inline_key_untrusted() ->
     assert auto.pq_verified is None
     required = verify_credential(vc, pq_policy="pq-required", pq_key_resolver=_nothing_for_anyone)
     assert not required.ok and required.pq_reason == "key-untrusted"
-    opted_in = verify_credential(vc, pq_key_resolver=_nothing_for_anyone, pq_trust_inline_pub=True)
+    # The opt-in is refused with a resolver that is not marked issuer-aware: its None
+    # cannot say whether the issuer is enrolled.
+    with pytest.raises(ValueError, match="pq_issuer_key_resolver"):
+        verify_credential(vc, pq_key_resolver=_nothing_for_anyone, pq_trust_inline_pub=True)
+    # An issuer-aware resolver that lists no key for the issuer leaves it to trust
+    # on first use: counted, reported inline, never pq_verified.
+    nobody = pq_issuer_key_resolver({ISSUER_B: [pub_of(pq_signer(PQ_SEED_B))]})
+    opted_in = verify_credential(vc, pq_key_resolver=nobody, pq_trust_inline_pub=True)
     assert opted_in.ok and (opted_in.pq_status, opted_in.pq_key_source) == ("verified", "inline")
+    assert opted_in.pq_verified is None
 
 
 def test_resolver_that_knows_another_issuer_only_does_not_vouch_for_this_one() -> None:
