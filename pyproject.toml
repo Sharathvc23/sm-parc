@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sm-parc"
-version = "0.4.1"
+version = "0.4.2"
 description = "Portable Agent Reputation Credential — a verifiable, recomputable reputation VC consumed at chapter admission"
 readme = "README.md"
 license = "MIT"
@@ -34,7 +34,7 @@ classifiers = [
 dependencies = [
     "cryptography>=41.0",
     "base58>=2.1",
-    "jcs>=0.2,<0.3",  # JCS (RFC 8785) canonicalization — used directly by the proof path
+    "jcs>=0.3,<0.4",  # JCS (RFC 8785) canonicalization — used directly by the proof path. 0.3 refuses integers beyond 2^53; 0.2 rounded them, so two integers had one signature
     # The canonical ARP + VRP impl. PARC composes sm_arp.vrp (behavioral_merkle_root,
     # nanda-rep/0.2 corroborated scoring, ledger build/verify) from the public PyPI
     # package; 0.4.0 excludes evidence.witness_signatures from the canonical bytes, so
