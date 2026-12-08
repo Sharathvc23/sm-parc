@@ -14,23 +14,23 @@ recomputation of the ledger:
      (``credentialSubject.id == presenter_did``) — a public credential + ledger
      cannot be replayed by a third party;
   5. the credential's ``scoring_method`` is the corroborated, collusion-resistant
-     ``sm-rep/0.2`` (or its deprecated alias ``nanda-rep/0.2``) — a credential
-     carrying the un-corroborated ``sm-rep/0.1`` score is rejected
-     (``scoring_method_unsupported``);
+     ``nanda-rep/0.2``, or its new name ``sm-rep/0.2`` — a credential carrying the
+     un-corroborated ``nanda-rep/0.1`` / ``sm-rep/0.1`` score, or any name that is not
+     one of these four, is rejected (``scoring_method_unsupported``);
   6. the presented ledger is within the execution budget, recomputable, its receipt
      count matches the credential's signed ``receipt_count`` (no withholding), it
      lists no receipt twice, and
      every receipt was issued BY the subject (inline mode — a ledger earned by
      another agent cannot be attached to this subject's credential);
   7. the ledger recomputes to the VC's ``behavioral_merkle_root`` and the
-     ``sm-rep/0.2`` ``reputation_score`` / ``validity_rate`` / ``corroboration_rate``;
+     ``nanda-rep/0.2`` ``reputation_score`` / ``validity_rate`` / ``corroboration_rate``;
   8. the scores clear the policy thresholds.
 
-Why bind admission to ``sm-rep/0.2`` (step 5 + the v2 recompute in step 7): the
+Why bind admission to ``nanda-rep/0.2`` (step 5 + the v2 recompute in step 7): the
 0.2 score counts only receipts that are ARP-valid AND corroborated by a distinct
 counterparty AND not part of a severed collusion component. A wash-trading ring
 that mutually co-signs its own receipts is severed to a score of ~0, so its
-credential FAILS the gate at the threshold. The un-corroborated ``sm-rep/0.1``
+credential FAILS the gate at the threshold. The un-corroborated ``nanda-rep/0.1``
 score has no such defence, so the gate refuses to admit on it.
 
 After step 2 the gate applies the optional post-quantum signatures (``SPEC.md``
@@ -105,9 +105,10 @@ class AdmissionPolicy:
     revocation: set[str] = field(default_factory=set)
     score_tolerance: float = 1e-9
     # The scoring method the gate will admit on. Defaults to the corroborated,
-    # collusion-resistant sm-rep/0.2 (its deprecated alias nanda-rep/0.2 is the same
-    # method) — a credential carrying any other method (notably the un-corroborated
-    # sm-rep/0.1, formerly nanda-rep/0.1) is rejected before recomputation.
+    # collusion-resistant nanda-rep/0.2 — a credential carrying any other method
+    # (notably the un-corroborated nanda-rep/0.1) is rejected before recomputation.
+    # Either name of a method is that method (nanda-rep/0.2 is sm-rep/0.2; SPEC §2.1).
+    # The default is sm-parc's own constant, never sm-arp's: the old name in 0.5.x.
     required_scoring_method: str = SCORING_METHOD_V2
     # Anchor rule (both admission modes since 0.2.2): a local allowlist of
     # known-honest "anchor" dids. The presented/fetched ledger must VERIFIABLY
@@ -288,11 +289,12 @@ def _check_envelope(
             )
 
     # The credential MUST carry the corroborated, collusion-resistant scoring method.
-    # A credential whose facet is the un-corroborated sm-rep/0.1 score is rejected
+    # A credential whose facet is the un-corroborated nanda-rep/0.1 score is rejected
     # here: that score lets a wash-trading ring inflate itself, so the gate refuses to
     # admit on it (corroboration_required).
-    # Either name of a method is that method: nanda-rep/0.2 is sm-rep/0.2 (§4 step 9).
     scoring_method = subject.get("scoring_method")
+    # Both names of a method count as that method; a name that is not one of the
+    # four known names never matches, not even itself (SPEC §2.1, §4 step 9).
     if not same_scoring_method(scoring_method, policy.required_scoring_method):
         return AdmissionResult(
             False,
@@ -421,7 +423,7 @@ def admit(
     presented ledger must be within ``policy.max_ledger_receipts``, its signed
     ``receipt_count`` must match (anti-withholding), every receipt must have been
     issued by the subject (``ledger_subject_mismatch``), and the recomputed
-    sm-rep/0.2 ``reputation_score`` / ``validity_rate`` / ``corroboration_rate``
+    nanda-rep/0.2 ``reputation_score`` / ``validity_rate`` / ``corroboration_rate``
     must match the signed facet.
 
     Every result carries ``warnings`` naming the defences the policy left disabled —
@@ -564,7 +566,7 @@ def _admit_inline_ledger(
             return AdmissionResult(
                 False, "anchor_absent", "no verified receipt involves a required anchor"
             )
-        # 7. Recompute the sm-rep/0.2 facet (corroborated + collusion-severed)
+        # 7. Recompute the nanda-rep/0.2 facet (corroborated + collusion-severed)
         # and confirm it matches the signed credentialSubject — a signed-but-inflated
         # score is caught here, and a SELF-DEALT receipt (self-cosigned, no distinct
         # counterparty) earns 0 via the corroboration filter. Note: this inline path
@@ -679,7 +681,7 @@ def admit_over_published_ledger(
 
       1. verifies the envelope (proof, trusted issuer, id + revocation, window as
          instants, presenter binding — ``presenter_did`` MUST equal
-         ``credentialSubject.id`` — and ``sm-rep/0.2``);
+         ``credentialSubject.id`` — and ``nanda-rep/0.2``);
       2. ``fetch``-es the full ledger named by ``ledger_uri`` (caller supplies the
          resolver — no network here) and bounds it by ``policy.max_ledger_receipts``;
       3. checks the fetched ledger hashes to the credential's SIGNED

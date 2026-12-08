@@ -1,7 +1,7 @@
 """The reputation credential — build + verify a W3C VC over a VRP ledger.
 
 A ReputationCredential wraps a VRP Receipts Ledger's commitment + scores
-(``behavioral_merkle_root`` + the ``sm-rep/0.2`` ``reputation_score`` /
+(``behavioral_merkle_root`` + the ``nanda-rep/0.2`` ``reputation_score`` /
 ``validity_rate`` / ``corroboration_rate``) as a W3C Verifiable Credential, signed
 by the originating chapter or a credentialed auditor. The proof is Ed25519 over the
 JCS-canonical VC sans-``proof`` — the same canonical signing path as ARP receipts
@@ -16,7 +16,7 @@ byte-for-byte what it always was. See ``sm_parc.pq`` and ``SPEC.md`` §3.4.
 The credential is the *portable* form: an agent carries it to a new chapter, which
 verifies the proof and recomputes the ledger (see ``sm_parc.admission``) without
 trusting the issuing chapter's live server. The default scoring method is the
-corroborated, collusion-resistant ``sm-rep/0.2`` — a wash-trading ring's score
+corroborated, collusion-resistant ``nanda-rep/0.2`` — a wash-trading ring's score
 is severed to ~0, so it cannot buy its way past the gate.
 """
 
@@ -41,7 +41,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from . import pq as _pq
 from .context import CONTEXT_V2, CREDENTIAL_TYPE, PARC_CONTEXT, PROOF_TYPE
 from .pq import PQ_EXTENSION_KEY, PQKeyResolver
-from .scoring import SCORING_METHOD_V2
+from .scoring import SCORING_METHOD_V2, is_known_scoring_method, same_scoring_method
 
 if TYPE_CHECKING:
     from sm_signing import BindingStore, Signer
@@ -182,8 +182,16 @@ def build_reputation_credential(
     ledger_uri: str | None = None,
     pq_signer: Signer | Sequence[Signer] | None = None,
     include_pq_pub: bool = True,
+    scoring_method: str | None = None,
 ) -> dict[str, Any]:
     """Build + sign a ReputationCredential over ``ledger``.
+
+    ``credentialSubject.scoring_method`` is, by default, the ledger's own
+    ``scoring_method`` as written (``SCORING_METHOD_V2``, ``nanda-rep/0.2`` in 0.5.x,
+    when the ledger has none). Pass ``scoring_method`` to write another name of the
+    SAME method, for example ``NEUTRAL_SCORING_METHOD_V2`` (``sm-rep/0.2``) to opt in
+    to the new name over a ledger that sm-arp labelled ``nanda-rep/0.2``. It must be
+    one of the four known names and name the ledger's method, else ``ValueError``.
 
     The credential ALWAYS carries an ``id``: ``credential_id`` when supplied (a
     non-empty string), else a freshly generated ``urn:uuid:<uuid4>``. Revocation at
@@ -200,8 +208,7 @@ def build_reputation_credential(
     ``credentialSubject`` IS the VRP facet: the ledger's
     ``behavioral_merkle_root`` + reputation scores + subject + ledger pointer. The
     facet mirrors the ledger's own ``scoring_method`` (defaulting to the
-    corroborated ``sm-rep/0.2``; the deprecated name ``nanda-rep/0.2`` is kept as
-    written); when the ledger carries a ``corroboration_rate`` the facet
+    corroborated ``nanda-rep/0.2``); when the ledger is ``nanda-rep/0.2`` the facet
     also carries its ``corroboration_rate`` (the 0.2 collusion-resistance signal).
     The issuer (``issuer_did``, defaulting to the key's own did) is the chapter
     (self-attested) or an auditor. ``valid_from`` / ``valid_until`` are RFC 3339
@@ -236,16 +243,25 @@ def build_reputation_credential(
     if window_start > window_end:
         raise ValueError("valid_from is after valid_until")
     issuer_did = issuer_did or did_from_private_key(issuer_sk)
+    method = ledger.get("scoring_method", SCORING_METHOD_V2)
+    if scoring_method is not None:
+        if not is_known_scoring_method(scoring_method):
+            raise ValueError(f"unknown scoring method {scoring_method!r}")
+        if not same_scoring_method(scoring_method, method):
+            raise ValueError(
+                f"scoring_method {scoring_method!r} does not name the ledger's method {method!r}"
+            )
+        method = scoring_method
     subject: dict[str, Any] = {
         "id": ledger["subject"],
         "behavioral_merkle_root": ledger.get("behavioral_merkle_root"),
-        "scoring_method": ledger.get("scoring_method", SCORING_METHOD_V2),
+        "scoring_method": method,
         "reputation_score": ledger.get("reputation_score"),
         "validity_rate": ledger.get("validity_rate"),
         "receipt_count": ledger.get("receipt_count"),
         "as_of": ledger.get("as_of"),
     }
-    # sm-rep/0.2 facets carry the corroboration rate (the collusion-resistance
+    # nanda-rep/0.2 facets carry the corroboration rate (the collusion-resistance
     # signal); a 0.1 ledger has none, so the field is omitted there.
     if "corroboration_rate" in ledger:
         subject["corroboration_rate"] = ledger.get("corroboration_rate")

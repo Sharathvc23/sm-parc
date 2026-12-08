@@ -7,7 +7,7 @@ CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 PARC_CONTEXT = "https://stellarminds.ai/contexts/parc/v0.1"
 
 # Credential type. A ReputationCredential is a VC whose credentialSubject is a
-# VRP verifiable-receipts facet (behavioral_merkle_root + sm-rep/0.2 scores).
+# VRP verifiable-receipts facet (behavioral_merkle_root + nanda-rep/0.2 scores).
 CREDENTIAL_TYPE = ["VerifiableCredential", "ReputationCredential"]
 
 # Proof suite identifier (Ed25519 over the JCS-canonical VC sans-proof — the same

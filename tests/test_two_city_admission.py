@@ -3,15 +3,15 @@
 Asserts the four guarantees the demo headline ("reputation that travels, collusion
 that can't") rests on:
 
-  1. ``honest-visitor`` is admitted by City B's sm-rep/0.2 gate;
+  1. ``honest-visitor`` is admitted by City B's nanda-rep/0.2 gate;
   2. ``wash-visitor`` is rejected with stage ``below_threshold``;
   3. City B's decision is reproducible from the agent's PRESENTED artifact alone
      (credential + inline receipts) — City B never touches a City A object. We prove
      this structurally: B only ever sees a JSON string, and re-running B on a
      freshly round-tripped artifact yields the identical decision;
   4. the load-bearing 0.1-vs-0.2 contrast: the wash agent clears the threshold under
-     the naive sm-rep/0.1 score (would be admitted) but is severed to ~0 under
-     sm-rep/0.2.
+     the naive nanda-rep/0.1 score (would be admitted) but is severed to ~0 under
+     nanda-rep/0.2.
 """
 
 from __future__ import annotations

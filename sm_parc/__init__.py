@@ -8,10 +8,10 @@ chapter's live server.
     from sm_parc import build_reputation_credential, verify_credential_proof
     from sm_parc import AdmissionPolicy, admit
 
-Composes ``sm_arp.vrp`` (behavioral_merkle_root + sm-rep/0.2 corroborated,
+Composes ``sm_arp.vrp`` (behavioral_merkle_root + nanda-rep/0.2 corroborated,
 collusion-resistant scoring + ledger verify) from the public ``sm-arp`` package.
-The scoring method is named ``sm-rep/0.2``; the deprecated name ``nanda-rep/0.2``
-is accepted as the same method (``sm_parc.scoring``).
+The method has a new name, ``sm-rep/0.2``; 0.5.x still writes ``nanda-rep/0.2`` by
+default and accepts both (``sm_parc.scoring``, SPEC §2.1).
 
 Optional post-quantum (ML-DSA, FIPS 204) signatures next to the Ed25519 proof come
 with the ``pq`` extra (``pip install 'sm-parc[pq]'``); see ``sm_parc.pq``.
@@ -59,12 +59,16 @@ from .pq import (
     pq_issuer_key_resolver,
 )
 from .scoring import (
+    KNOWN_SCORING_METHODS,
     LEGACY_SCORING_METHOD,
     LEGACY_SCORING_METHOD_V2,
+    NEUTRAL_SCORING_METHOD,
+    NEUTRAL_SCORING_METHOD_V2,
     SCORING_METHOD,
     SCORING_METHOD_ALIASES,
     SCORING_METHOD_V2,
     canonical_scoring_method,
+    is_known_scoring_method,
     same_scoring_method,
 )
 
@@ -79,8 +83,11 @@ except _PackageNotFoundError:  # running from a source tree, not installed
     __version__ = "0.0.0.dev0"
 
 __all__ = [
+    "KNOWN_SCORING_METHODS",
     "LEGACY_SCORING_METHOD",
     "LEGACY_SCORING_METHOD_V2",
+    "NEUTRAL_SCORING_METHOD",
+    "NEUTRAL_SCORING_METHOD_V2",
     "PQ_EXTENSION_KEY",
     "PQ_FAILED",
     "PQ_ISSUER_AWARE_MARKER",
@@ -109,6 +116,7 @@ __all__ = [
     "did_from_private_key",
     "inclusion_proof",
     "is_issuer_aware",
+    "is_known_scoring_method",
     "parse_rfc3339_instant",
     "pq_available",
     "pq_issuer_key_resolver",

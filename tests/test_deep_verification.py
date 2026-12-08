@@ -14,7 +14,6 @@ from typing import Any
 import base58
 import jcs
 import pytest
-from sm_arp.vrp import SCORING_METHOD_V2 as ARP_SCORING_METHOD_V2
 
 from examples.published_ledger_admission import (
     CITY_A_DID as P_CITY_A_DID,
@@ -124,7 +123,7 @@ def test_integers_beyond_2_53_cannot_be_signed() -> None:
     """jcs 0.2 rounded them, so two different integers had the same signature."""
     with pytest.raises(ValueError):
         jcs.canonicalize({"n": 2**53 + 1})
-    ledger = {"subject": HONEST_DID, "receipt_count": 2**53 + 1, "scoring_method": "sm-rep/0.2"}
+    ledger = {"subject": HONEST_DID, "receipt_count": 2**53 + 1, "scoring_method": "nanda-rep/0.2"}
     with pytest.raises(ValueError):
         build_reputation_credential(
             ledger=ledger, issuer_sk=b"\x07" * 32, valid_from=VALID_FROM, valid_until=VALID_UNTIL
@@ -209,7 +208,7 @@ def _pointer(policy_kw: dict[str, Any], **ledger_overrides: Any) -> str:
             receipts=receipts,
             is_valid=always_valid,
             as_of=VALID_FROM,
-            method=ARP_SCORING_METHOD_V2,
+            method="nanda-rep/0.2",
         )
         led.update(ledger_overrides)
         vc = build_reputation_credential(
@@ -340,7 +339,7 @@ def test_a_zero_length_window_is_allowed_and_inclusive() -> None:
     from sm_parc.credential import _inside_window
 
     vc = build_reputation_credential(
-        ledger={"subject": HONEST_DID, "scoring_method": "sm-rep/0.2"},
+        ledger={"subject": HONEST_DID, "scoring_method": "nanda-rep/0.2"},
         issuer_sk=b"\x07" * 32,
         valid_from=VALID_FROM,
         valid_until=VALID_FROM,

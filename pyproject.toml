@@ -35,14 +35,15 @@ dependencies = [
     "base58>=2.1",
     "jcs>=0.3,<0.4",  # JCS (RFC 8785) canonicalization — used directly by the proof path. 0.3 refuses integers beyond 2^53; 0.2 rounded them, so two integers had one signature
     # The canonical ARP + VRP impl. PARC composes sm_arp.vrp (behavioral_merkle_root,
-    # sm-rep/0.2 corroborated scoring, ledger build/verify) from the public PyPI
+    # nanda-rep/0.2 corroborated scoring, ledger build/verify) from the public PyPI
     # package; 0.4.0 excludes evidence.witness_signatures from the canonical bytes, so
     # a real ARP receipt stays verifiable after a counterparty co-signs it. 0.5.2 is
     # the floor because it refuses small-order and non-canonical Ed25519 keys: under
     # 0.4.0 a receipt naming the neutral-point did as its counterparty counted as
     # corroborated with a constant witness signature, with no real counterparty.
-    # The upper bound admits 0.6, which renames the scoring methods; sm_parc.scoring
-    # accepts both names, so the gate behaves the same on 0.5.x and 0.6.x.
+    # The upper bound admits sm-arp 0.6, which adds the new scoring-method names.
+    # sm-parc takes no default from sm-arp and accepts both names, so the gate
+    # behaves the same on 0.5.x and 0.6.x.
     "sm-arp>=0.5.2,<0.7",
 ]
 

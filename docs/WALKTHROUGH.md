@@ -12,7 +12,7 @@ defend, [`THREATMODEL.md`](../THREATMODEL.md); for acronyms, [`GLOSSARY.md`](../
 ```
 ARP   (sm-arp)      signs the act      — Agency Receipt Protocol: one signed receipt
 VRP   (sm_arp.vrp)  scores + severs    — Verifiable Receipts Profile: behavioral_merkle_root
-                                          + corroborated, collusion-severed sm-rep/0.2
+                                          + corroborated, collusion-severed nanda-rep/0.2
 PARC  (this repo)   ports + admits     — a signed W3C VC over a VRP facet + the admission gate
 ```
 
@@ -26,11 +26,11 @@ issuer's server**.
 
 City A issues a PARC over each visiting agent's receipts. City B trusts A's `did:key` but
 has **zero access to A's receipts store** — it decides from the credential alone, verifying
-the signature and recomputing the `sm-rep/0.2` score.
+the signature and recomputing the `nanda-rep/0.2` score.
 
 ![Admission at City B](images/admission.png)
 
-Both visitors carry an *identical* naive `sm-rep/0.1` score. Only the corroborated
+Both visitors carry an *identical* naive `nanda-rep/0.1` score. Only the corroborated
 `0.2` score — which travels inside the PARC — tells them apart: the wash-trader's
 self-co-signed history is severed to 0 and rejected, at a gate that never saw its history.
 
@@ -42,7 +42,7 @@ Click any agent for its passport. The drawer makes the two checks explicit and *
 
 The **signature is genuinely valid** (City A really did sign this credential) — so the
 banner is green even for the wash-trader. But the **admission decision** is red: the
-recomputed `sm-rep/0.2` score is 0, below City B's threshold. A signed credential is not
+recomputed `nanda-rep/0.2` score is 0, below City B's threshold. A signed credential is not
 an admitted one.
 
 ### Pointer mode — catching an N-party ring

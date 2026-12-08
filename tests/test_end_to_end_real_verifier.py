@@ -18,7 +18,6 @@ from typing import Any
 import jcs
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sm_arp import Identity, build_action, issue_receipt, verify_receipt
-from sm_arp.vrp import SCORING_METHOD_V2 as ARP_SCORING_METHOD_V2
 from sm_arp.vrp import build_ledger, cosign_receipt, did_from_sk, is_corroborated
 
 from sm_parc import (
@@ -71,7 +70,7 @@ def _ledger(agent: Identity, n: int = 3, *, subject: str | None = None) -> dict[
         receipts=[_receipt(agent, i) for i in range(n)],
         is_valid=real_is_valid,
         as_of=AS_OF,
-        method=ARP_SCORING_METHOD_V2,
+        method="nanda-rep/0.2",
     )
 
 
@@ -218,7 +217,7 @@ def test_forged_receipt_signature_is_caught_by_the_real_verifier() -> None:
         receipts=ledger["receipts"],
         is_valid=lambda _r: True,
         as_of=AS_OF,
-        method=ARP_SCORING_METHOD_V2,
+        method="nanda-rep/0.2",
     )["behavioral_merkle_root"]
     _resign(vc)
     res = _admit(vc, ledger)

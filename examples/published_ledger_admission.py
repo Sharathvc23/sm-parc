@@ -43,7 +43,6 @@ import hashlib
 from typing import Any
 
 from sm_arp.vrp import (
-    SCORING_METHOD_V2,
     build_ledger,
     cosign_receipt,
     did_from_sk,
@@ -52,6 +51,7 @@ from sm_arp.vrp import (
 )
 
 from sm_parc import (
+    SCORING_METHOD_V2,
     AdmissionPolicy,
     AdmissionResult,
     admit_over_published_ledger,
@@ -151,7 +151,7 @@ def ring_receipts() -> list[dict[str, Any]]:
     """The isolated Sybil ring: a complete 3-clique that corroborates ONLY itself.
 
     No receipt crosses to the anchor, so over the complete community ledger the ring
-    is an isolated dense component and ``sm-rep/0.2`` severs it.
+    is an isolated dense component and ``nanda-rep/0.2`` severs it.
     """
     receipts, _ = _clique(RING_SEEDS, RING_SK, RING_DID, start=1000)
     return receipts
@@ -164,7 +164,7 @@ def community_ledger() -> dict[str, Any]:
         receipts=anchor_receipts() + ring_receipts(),
         is_valid=always_valid,
         as_of=VALID_FROM,
-        method=SCORING_METHOD_V2,
+        method="nanda-rep/0.2",
     )
 
 
@@ -181,7 +181,7 @@ def curated_ledger() -> dict[str, Any]:
         receipts=ring_receipts(),
         is_valid=always_valid,
         as_of=VALID_FROM,
-        method=SCORING_METHOD_V2,
+        method="nanda-rep/0.2",
     )
 
 
@@ -207,7 +207,7 @@ def issue_pointer_credential(
         receipts=receipts,
         is_valid=always_valid,
         as_of=VALID_FROM,
-        method=SCORING_METHOD_V2,
+        method="nanda-rep/0.2",
     )
     return build_reputation_credential(
         ledger=ledger,
@@ -360,7 +360,7 @@ def main() -> None:
     print(f"City A (honest issuer)   : {CITY_A_DID}")
     print(f"City C (colluding issuer): {CITY_C_DID}")
     print(f"City B (verifier)        : {CITY_B_DID}")
-    print(f"City B policy            : trust={{A, C}}  method=sm-rep/0.2  min_score={MIN_SCORE}")
+    print(f"City B policy            : trust={{A, C}}  method=nanda-rep/0.2  min_score={MIN_SCORE}")
     print()
     header = (
         f"{'case':<18} {'issuer':<8} {'severed':>8} {'naive0.1':>9}  {'decision':<8} {'reason':<16}"

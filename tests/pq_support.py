@@ -23,10 +23,10 @@ from typing import TYPE_CHECKING, Any, cast
 import jcs
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from sm_arp.vrp import SCORING_METHOD_V2 as ARP_SCORING_METHOD_V2
 from sm_arp.vrp import build_ledger, cosign_receipt, did_from_sk
 
 from sm_parc import (
+    LEGACY_SCORING_METHOD_V2,
     PQ_EXTENSION_KEY,
     SCORING_METHOD_V2,
     AdmissionPolicy,
@@ -166,21 +166,26 @@ def receipt(n: int) -> dict[str, Any]:
     return r
 
 
-def ledger(n: int = 3, *, method: str = SCORING_METHOD_V2) -> dict[str, Any]:
-    """A corroborated ledger labelled ``method`` (default ``sm-rep/0.2``).
+#: The label ``ledger()`` gives by default. sm-parc's own default (``nanda-rep/0.2``
+#: in 0.5.x); scripts/gen_pq_vectors.py sets it to the new name for the new set.
+DEFAULT_LEDGER_METHOD = SCORING_METHOD_V2
 
-    It is scored by the installed sm-arp under the name that release gives the
-    corroborated method (``nanda-rep/0.2`` before sm-arp 0.6.0), then labelled
-    ``method``. The two names score identically, so only the label differs.
+
+def ledger(n: int = 3, *, method: str | None = None) -> dict[str, Any]:
+    """A corroborated ledger labelled ``method`` (default ``DEFAULT_LEDGER_METHOD``).
+
+    It is scored by the installed sm-arp under ``nanda-rep/0.2``, the one name of the
+    corroborated method that every supported sm-arp release scores as such, then
+    labelled ``method``. The two names score identically, so only the label differs.
     """
     led = build_ledger(
         subject=SUBJECT,
         receipts=[receipt(i) for i in range(n)],
         is_valid=always,
         as_of="2026-06-07T00:00:00Z",
-        method=ARP_SCORING_METHOD_V2,
+        method=LEGACY_SCORING_METHOD_V2,
     )
-    led["scoring_method"] = method
+    led["scoring_method"] = DEFAULT_LEDGER_METHOD if method is None else method
     return led
 
 

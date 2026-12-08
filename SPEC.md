@@ -2,7 +2,7 @@
 
 **Version (wire):** `parc/0.1`
 **Status:** Working Draft. Reviewable, not yet frozen.
-**Last updated:** 2026-12-08 (0.5.0: scoring methods renamed to `sm-rep/*`, old names accepted, §2.1)
+**Last updated:** 2026-12-08 (0.5.0: scoring methods get new names in two phases, §2.1)
 
 > **Source of truth.** When a runtime disagrees with this specification, the
 > runtime is wrong by definition. Behaviour changes require a PR to this document
@@ -25,7 +25,7 @@ server.
 
 ### 1.2 Non-goals
 The receipt format (Agency Receipt Protocol, ARP), the ledger commitment + scoring (VRP / `sm_arp.vrp`,
-including the `sm-rep/0.2` corroboration + collusion-severing maths), the
+including the `nanda-rep/0.2` corroboration + collusion-severing maths), the
 auditor *runtime* that computes attestations, revocation transport, and selective
 disclosure are out of scope. PARC composes the first two and verifies the third.
 
@@ -39,35 +39,52 @@ disclosure are out of scope. PARC composes the first two and verifies the third.
 ## 2. Relationship to other specifications
 - **W3C Verifiable Credentials 2.0** — the credential envelope (`@context`, `type`,
   `issuer`, `validFrom`/`validUntil`, `credentialSubject`, `proof`).
-- **VRP / `sm_arp.vrp`** — `behavioral_merkle_root`, the `sm-rep/0.2` scoring
+- **VRP / `sm_arp.vrp`** — `behavioral_merkle_root`, the `nanda-rep/0.2` scoring
   method (corroboration-gated + collusion-severed) and its `corroboration_rate`, the
   Receipts Ledger that the credential commits to and the gate recomputes.
-- **ARP** — the receipt primitive the ledger is built from. `sm-rep/0.2` requires
+- **ARP** — the receipt primitive the ledger is built from. `nanda-rep/0.2` requires
   receipts corroborated by a distinct counterparty (`evidence.witness_signatures`).
 
 Acronyms (ARP, VRP, PARC, DAT, VC, DID, JCS, SCC) are expanded in
 [`GLOSSARY.md`](./GLOSSARY.md).
 
-### 2.1 Scoring method names (renamed in sm-parc 0.5.0)
+### 2.1 Scoring method names (two-phase rename, from sm-parc 0.5.0)
 
-The scoring methods were given neutral names. The maths is unchanged.
+Each scoring method has an old name and a new name. The maths is the same under both.
 
-| Old name (deprecated alias) | New name |
+| Old name (deprecated) | New name |
 | --- | --- |
 | `nanda-rep/0.1` | `sm-rep/0.1` |
 | `nanda-rep/0.2` | `sm-rep/0.2` |
 
-- An issuer SHOULD write the new name. A credential mirrors its ledger's
-  `scoring_method` as written, and a ledger without one is labelled `sm-rep/0.2`.
-  sm-arp releases before 0.6.0 write the old names in the ledgers they build; such a
-  ledger gives a credential that carries the old name, which is still valid.
-- A verifier MUST treat each old name exactly as its new name, in the credential and
-  in `policy.required_scoring_method` (§4 step 9). Any other string, including one
-  that differs only in case or spacing, is not an alias.
+- **Phase 1 (0.5.x).** An issuer writes the old name by default: a credential copies
+  its ledger's `scoring_method` as written, and a ledger without one gives
+  `nanda-rep/0.2`. `policy.required_scoring_method` defaults to `nanda-rep/0.2`. An
+  issuer MAY opt in to the new name (`build_reputation_credential(...,
+  scoring_method="sm-rep/0.2")`, or a ledger that already carries it).
+- **Phase 2 (0.6.0).** The new names become the default for writing.
+- **Verifying.** A verifier MUST treat each old name exactly as its new name, in the
+  credential and in `policy.required_scoring_method` (§4 step 9). Only these four
+  strings are scoring methods: any other string, including one that differs only in
+  case or spacing, MUST be rejected, even when the policy names the same string.
 - A value already in a credential is never rewritten: the issuer's proof covers it,
   so a credential issued under an old name keeps verifying byte for byte.
-- The old names are accepted at least until the next minor version after this one
-  (0.6.0) and may be removed after that.
+- sm-parc 0.4.x gates know only `nanda-rep/0.2` and reject every `sm-rep/0.2`
+  credential (`scoring_method_unsupported`). Upgrade every gate before any issuer
+  writes the new name.
+
+**Deprecation policy** (worded the same in sm-arp, sm-parc, sm-conformance and
+sm-dissociation-receipt):
+
+- **Verifying.** The old names are always accepted when verifying signed or stored
+  data. Signed ledgers, credentials and badges live a long time, so verification of
+  the old names is not removed.
+- **Writing.** The old names stay the default for writing throughout the 0.5.x
+  release line, and the new names are opt-in. The new names become the default in
+  0.6.0.
+- **Badge files.** A repository that ships `.nanda/conformance.json` ships
+  `.sm/conformance.json` next to it, with identical bytes, through the 0.6.x release
+  line.
 
 ## 3. The ReputationCredential
 
@@ -78,11 +95,11 @@ than admit something it could never revoke. `validFrom` and `validUntil` MUST bo
 present and MUST be RFC 3339 `date-time` strings carrying an offset (`Z` or `±hh:mm`);
 an issuer MUST NOT mint an offset-less or missing bound, and a verifier MUST reject one
 (`malformed`). The `credentialSubject` MUST carry: `id`, `behavioral_merkle_root`,
-`scoring_method` (`"sm-rep/0.2"`), `reputation_score`, `validity_rate`,
+`scoring_method` (`"nanda-rep/0.2"`, or its new name `"sm-rep/0.2"`; §2.1), `reputation_score`, `validity_rate`,
 `corroboration_rate`, `receipt_count`, `as_of`. The three rates/scores MUST be finite
 JSON numbers (a verifier MUST reject any other type as `malformed`; JCS cannot encode
 NaN/Infinity, so such a credential cannot carry a verifying proof either). The `reputation_score` is the corroborated, collusion-
-resistant `sm-rep/0.2` score: only ARP-valid, counterparty-corroborated, non-
+resistant `nanda-rep/0.2` score: only ARP-valid, counterparty-corroborated, non-
 severed receipts contribute; an un-corroborated or wash-traded receipt earns zero
 (it still counts toward `validity_rate`). `corroboration_rate` is the share of
 ARP-valid receipts that are corroborated and not severed.
@@ -360,10 +377,11 @@ its receipt verifier itself.
 Stored vectors: `vectors/parc/0.1-pq-signatures/` (ten credentials, each with the
 expected verdict under six verifier configurations and under the released 0.3.0) and
 `vectors/parc/0.1/legacy-01-inline.json` (a credential without the container whose
-bytes a 0.4.0 issuer reproduces exactly). These carry the old method name
-`nanda-rep/0.2` (§2.1) and are pinned: their bytes do not change. The same vectors
-with `sm-rep/0.2` are in `vectors/parc/0.1-pq-signatures-sm-rep/` and
-`vectors/parc/0.1/sm-rep-01-inline.json`, and every verdict is the same.
+bytes a 0.4.0 issuer reproduces exactly, as does a 0.5.0 issuer with its defaults).
+These carry `nanda-rep/0.2` and are pinned: their bytes do not change. The same
+vectors with the new name `sm-rep/0.2` (§2.1) are in
+`vectors/parc/0.1-pq-signatures-sm-rep/` and `vectors/parc/0.1/sm-rep-01-inline.json`,
+and every verdict is the same.
 
 ## 4. The admission gate
 
@@ -396,9 +414,10 @@ tests), a verifier MUST evaluate, in order, rejecting at the first failure:
    verifier MUST NOT skip the window when the caller supplies no clock.
 8. **presenter_mismatch** — `credentialSubject.id` MUST equal `presenter_did` (§4.6).
 9. **scoring_method_unsupported** — `credentialSubject.scoring_method` MUST name the
-   same method as `policy.required_scoring_method` (default `"sm-rep/0.2"`), either
-   name of a method counting as that method (§2.1). A credential whose
-   facet is the un-corroborated `sm-rep/0.1` score is rejected here — the gate
+   same method as `policy.required_scoring_method` (default `"nanda-rep/0.2"`), either
+   name of a method counting as that method and no other string counting at all
+   (§2.1). A credential whose
+   facet is the un-corroborated `nanda-rep/0.1` score is rejected here — the gate
    refuses to admit on a score with no collusion resistance (`corroboration_required`).
 10. **wrong_mode** — an inline gate MUST refuse a credential carrying `ledger_uri`, and
     vice-versa (§3.1).
@@ -419,13 +438,13 @@ tests), a verifier MUST evaluate, in order, rejecting at the first failure:
 15. **anchor_absent** — when `policy.required_anchors` is non-empty, some receipt MUST
     verifiably involve an anchor (§3.3). When it is empty the result MUST carry the
     `anchor_check_disabled` warning.
-16. **score_mismatch** — the recomputed `sm-rep/0.2` `reputation_score`,
+16. **score_mismatch** — the recomputed `nanda-rep/0.2` `reputation_score`,
     `validity_rate`, and `corroboration_rate` MUST equal the credential's (within
     `policy.score_tolerance`). In pointer mode the ledger-wide score is recomputed and
     the subject's collusion-severed score is then DERIVED over the full graph.
 17. **below_threshold** — `reputation_score` ≥ `policy.min_reputation_score` and
     `validity_rate` ≥ `policy.min_validity_rate`. A wash-trading ring's severed
-    `sm-rep/0.2` score is ~0, so it fails here even on a self-consistent credential.
+    `nanda-rep/0.2` score is ~0, so it fails here even on a self-consistent credential.
 
 Every result — admitted or rejected — carries `warnings`, a list of the policy
 defences left disabled (today: `anchor_check_disabled`). Warnings MUST NOT change the
@@ -444,7 +463,7 @@ gate lets through.
 
 A verifier SHOULD keep `require_recomputation` true: recomputation is what lets it
 trust the *signature + its own math* rather than the issuer's server, and is what
-defeats a signed-but-inflated score. Binding admission to `sm-rep/0.2` (steps 6
+defeats a signed-but-inflated score. Binding admission to `nanda-rep/0.2` (steps 6
 and 9) is what defeats a collusion ring: the same recomputation that catches inflation
 also severs self-dealt corroboration.
 

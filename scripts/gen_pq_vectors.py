@@ -40,7 +40,7 @@ import jcs
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from sm_parc import PQ_EXTENSION_KEY, pq_signing_input  # noqa: E402
+from sm_parc import NEUTRAL_SCORING_METHOD_V2, PQ_EXTENSION_KEY, pq_signing_input  # noqa: E402
 from tests import pq_support as s  # noqa: E402
 from tests.pq_vector_eval import CONFIGURATIONS, evaluate  # noqa: E402
 
@@ -309,6 +309,8 @@ def _dump(obj: dict[str, Any]) -> str:
 
 def main(argv: list[str]) -> int:
     s.require_pq()
+    # The set this script writes carries the new name (sm-rep/0.2), opted in.
+    s.DEFAULT_LEDGER_METHOD = NEUTRAL_SCORING_METHOD_V2
     check_only = "--check" in argv
     problems = 0
     vectors = (
