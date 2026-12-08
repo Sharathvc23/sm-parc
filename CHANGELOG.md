@@ -20,9 +20,9 @@ All notable changes to this project are documented here. The format follows
   (`sm_parc.credential.ed25519_key_problem`).
 - **`proofValue` must be canonical base64.** Characters outside the alphabet (a newline,
   `*`) were skipped, so one proof had many spellings.
-- **Integers beyond 2^53.** The pinned `jcs` 0.2 rounded such integers to the nearest
+- **Integers beyond 2^53.** The pinned canonicalization library (0.2) rounded such integers to the nearest
   double, so two credentials that differ in one large integer had the same signature.
-  The dependency is now `jcs>=0.3,<0.4`, which refuses them: such a credential cannot be
+  That dependency is now pinned to `>=0.3,<0.4`, which refuses them: such a credential cannot be
   built, and does not verify.
 - **Corroboration under a key that identifies nobody** (present before 0.4.2). The pin
   `sm-arp>=0.4.0,<0.5` resolved sm-arp 0.4.0, whose `is_corroborated` accepted a receipt
@@ -295,13 +295,8 @@ Security release: the anchor rule now actually defends what it claims to.
 ### Notes
 - Found while building The Town Notary's `/countersign-parc` gate, which
   shipped the verified-involvement rule service-side first.
-- Known twin: the Nanda Town `trust: parc` plugin (projnanda/nandatown PR #63)
-  is an idiomatic re-implementation of this design under that simulator's
-  constraints (stdlib-only, its own receipt format, tick clocks, sorted-key
-  canonicalization). It is not a consumer of this package; where vocabularies
-  differ, THIS package is canonical. The twin also carries features this
-  package does not yet have (issuer key-rotation windows verified as-of
-  `validFrom`; presenter binding) — candidates for 0.3.
+- Candidates for 0.3: issuer key-rotation windows verified as-of `validFrom`,
+  and presenter binding.
 
 ## [0.2.1] — 2026-06-22
 
