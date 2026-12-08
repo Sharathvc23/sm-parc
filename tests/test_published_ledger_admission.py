@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from sm_arp.vrp import SCORING_METHOD_V2, build_ledger, did_from_sk
+from sm_arp.vrp import SCORING_METHOD_V2 as ARP_SCORING_METHOD_V2
 
 from examples.published_ledger_admission import (
     CITY_A_DID,
@@ -221,7 +222,7 @@ def test_mis_attested_ledger_wide_score_fails() -> None:
         receipts=receipts,
         is_valid=always_valid,
         as_of=VALID_FROM,
-        method="nanda-rep/0.2",
+        method=ARP_SCORING_METHOD_V2,
     )
     ledger["reputation_score"] = float(ledger["reputation_score"]) + 999.0
     vc = build_reputation_credential(
@@ -269,7 +270,7 @@ def test_inline_credential_rejected_by_pointer_gate() -> None:
         receipts=anchor_receipts(),
         is_valid=always_valid,
         as_of=VALID_FROM,
-        method="nanda-rep/0.2",
+        method=ARP_SCORING_METHOD_V2,
     )
     vc = build_reputation_credential(
         ledger=ledger,

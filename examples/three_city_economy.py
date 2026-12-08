@@ -11,7 +11,7 @@ The three things this shows at once:
 
   * **Transactions** — the traveler accumulates cross-domain ARP receipts; its ledger
     grows from 12 → 26 → 40 as it moves A → B → C.
-  * **Portability** — the *same* corroborated ``nanda-rep/0.2`` reputation compounds
+  * **Portability** — the *same* corroborated ``sm-rep/0.2`` reputation compounds
     (60 → 130 → 200) and is what unlocks the enterprise gate. Shown cold would never
     work: the traveler's community-only ledger (60) is **rejected** at City C's bar of
     180. Accumulated reputation is the key.
@@ -150,13 +150,13 @@ def wash_receipts() -> list[dict[str, Any]]:
 def home_issues(
     *, subject_did: str, receipts: list[dict[str, Any]], cred_id: str
 ) -> dict[str, Any]:
-    """The traveler's home community (City A) signs a nanda-rep/0.2 PARC over its ledger."""
+    """The traveler's home community (City A) signs a sm-rep/0.2 PARC over its ledger."""
     ledger = build_ledger(
         subject=subject_did,
         receipts=receipts,
         is_valid=always_valid,
         as_of=VALID_FROM,
-        method="nanda-rep/0.2",
+        method=SCORING_METHOD_V2,
     )
     vc = build_reputation_credential(
         ledger=ledger,

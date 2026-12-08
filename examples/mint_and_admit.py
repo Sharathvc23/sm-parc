@@ -1,10 +1,10 @@
-"""Mint + admit a PARC credential over a corroborated nanda-rep/0.2 facet.
+"""Mint + admit a PARC credential over a corroborated sm-rep/0.2 facet.
 
 End to end:
 
   1. an agent earns corroborated ARP receipts (each co-signed by a distinct
-     counterparty — the nanda-rep/0.2 corroboration signal);
-  2. a chapter builds a ``nanda-rep/0.2`` Receipts Ledger and mints a ``parc/0.1``
+     counterparty — the sm-rep/0.2 corroboration signal);
+  2. a chapter builds a ``sm-rep/0.2`` Receipts Ledger and mints a ``parc/0.1``
      ReputationCredential (a W3C VC) over it;
   3. a *different* chapter admits the agent by verifying the issuer signature and
      recomputing the corroborated 0.2 score itself — never trusting the issuer's
@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from sm_arp.vrp import SCORING_METHOD_V2 as ARP_SCORING_METHOD_V2
 from sm_arp.vrp import build_ledger, cosign_receipt, did_from_sk
 
 from sm_parc import AdmissionPolicy, admit, build_reputation_credential, did_from_private_key
@@ -70,7 +71,7 @@ def mint(*, corroborated: bool) -> dict[str, Any]:
         receipts=[receipt(i, corroborated=corroborated) for i in range(3)],
         is_valid=always_valid,
         as_of="2026-06-07T00:00:00Z",
-        method="nanda-rep/0.2",
+        method=ARP_SCORING_METHOD_V2,
     )
     vc = build_reputation_credential(
         ledger=ledger,
@@ -108,7 +109,7 @@ def main() -> None:
     assert res.warnings == ["anchor_check_disabled"]
 
     # A wash-trading agent issues the same receipts with NO distinct corroboration.
-    # nanda-rep/0.2 severs the un-corroborated score to 0, so it fails the gate.
+    # sm-rep/0.2 severs the un-corroborated score to 0, so it fails the gate.
     wash = mint(corroborated=False)
     res = admit(
         wash["vc"],

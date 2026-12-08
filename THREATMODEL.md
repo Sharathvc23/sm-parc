@@ -25,7 +25,7 @@ notary / attestation (future)  anchors issuer trust  — who may issue, multi-is
 Portable Agent Reputation Credential. All acronyms: [`GLOSSARY.md`](./GLOSSARY.md).
 
 No single layer claims to stop every attack. PARC inherits collusion-resistance from
-VRP (by **requiring `nanda-rep/0.2`**, the corroborated + severed score), and it
+VRP (by **requiring `sm-rep/0.2`**, the corroborated + severed score), and it
 inherits issuer trust from the layer above (the verifier's `trusted_issuers` set).
 
 ## Two admission modes — a tradeoff, not a ladder
@@ -40,7 +40,7 @@ PARC's gate has two paths, and **neither dominates the other**:
 | Availability | self-contained | depends on the ledger host |
 | Catches self-dealing | ✅ corroboration filter | ✅ |
 | Catches an N-party ring | ❌ — a single subject's graph is a star, never an SCC | ✅ — the gate re-runs SCC severance over the full graph |
-| Trust residual | the issuer computed `nanda-rep/0.2` honestly | the issuer published a **complete** ledger |
+| Trust residual | the issuer computed `sm-rep/0.2` honestly | the issuer published a **complete** ledger |
 
 Pointer mode buys ring-resistance by spending offline-ness, privacy, and availability.
 The gate **derives** the subject's severed score from the fetched ledger (it does not
@@ -70,11 +70,11 @@ trust an attested number) — but it can only sever what is *in* that ledger.
 **Inline mode — `examples/two_city_admission.py`.** City B admits/rejects visitors
 **offline, from the credential alone**, with **zero access to City A's receipts**:
 
-- `honest-visitor` — corroborated → `nanda-rep/0.2` > 0 → **admitted**.
+- `honest-visitor` — corroborated → `sm-rep/0.2` > 0 → **admitted**.
 - `wash-visitor` — **self-dealing** (self-cosigned, fails the corroboration filter) →
   `0.2` = 0 → **rejected**.
 
-All visitors carry an *identical* `nanda-rep/0.1` score; only the corroborated `0.2`
+All visitors carry an *identical* `sm-rep/0.1` score; only the corroborated `0.2`
 score, which travels inside the PARC, tells them apart at a gate that never saw their
 history. Inline mode cannot show an N-party ring — a single subject's corroboration
 graph is a star, never a strongly-connected component.
@@ -125,7 +125,8 @@ the residual, demonstrated rather than asserted.
   severed score. The two are deliberately separate layers (`SPEC.md` §3.2).
 - **Post-quantum signatures are not exercised by the demos.** They are specified
   (`SPEC.md` §3.4) and tested (`tests/test_pq_*.py`, ten stored vectors in
-  `vectors/parc/0.1-pq-signatures/` with the verdict of the released 0.3.0 for each).
+  `vectors/parc/0.1-pq-signatures/` with the verdict of the released 0.3.0 for each;
+  the same set under the renamed scoring method is in `vectors/parc/0.1-pq-signatures-sm-rep/`).
   They protect only a verifier that runs `pq-required` with a resolver or a pin;
   `auto` reports, it does not resist.
 - Freshness, revocation, presenter binding and multi-dimensional policy are specified

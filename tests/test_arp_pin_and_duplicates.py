@@ -3,7 +3,7 @@
 1. Corroboration forged under a key that identifies nobody. Under sm-arp 0.4.0 an
    agent could sign receipts naming the neutral-point did (the Ed25519 identity
    point) as its counterparty, with the constant witness signature R = identity,
-   S = 0. Every such receipt counted as corroborated, so the nanda-rep/0.2 score
+   S = 0. Every such receipt counted as corroborated, so the sm-rep/0.2 score
    rose from 0 to 50 with no counterparty at all. sm-arp 0.5.2 refuses small-order
    keys, and sm-parc now requires it.
 2. A ledger that lists the same receipt twice. The Merkle root duplicates the last
@@ -22,6 +22,7 @@ from typing import Any
 import base58
 import pytest
 from sm_arp import Identity, issue_receipt, verify_receipt, vrp
+from sm_arp.vrp import SCORING_METHOD_V2 as ARP_SCORING_METHOD_V2
 
 from sm_parc import (
     AdmissionPolicy,
@@ -86,12 +87,16 @@ def corroborated(issuer: Identity, i: int) -> dict[str, Any]:
 
 
 def ledger_of(receipts: list[dict[str, Any]], subject: str = AGENT.did) -> dict[str, Any]:
-    """A nanda-rep/0.2 ledger over ``receipts`` built field by field, so that it can
+    """A sm-rep/0.2 ledger over ``receipts`` built field by field, so that it can
     hold a repeated receipt (``vrp.build_ledger`` refuses one since sm-arp 0.5.2)."""
     keys = [(r["issuer_did"], r["receipt_id"]) for r in receipts]
     distinct = [r for i, r in enumerate(receipts) if keys[i] not in keys[:i]]
     led = vrp.build_ledger(
-        subject=subject, receipts=distinct, is_valid=arp_valid, as_of=VF, method="nanda-rep/0.2"
+        subject=subject,
+        receipts=distinct,
+        is_valid=arp_valid,
+        as_of=VF,
+        method=ARP_SCORING_METHOD_V2,
     )
     led = copy.deepcopy(led)
     led["receipts"] = list(receipts)
@@ -147,7 +152,7 @@ def test_sm_parc_requires_sm_arp_0_5_2() -> None:
     (arp,) = [r for r in requires("sm-parc") or [] if r.replace("_", "-").startswith("sm-arp")]
     assert set(arp.split(";")[0].removeprefix("sm-arp").replace(" ", "").split(",")) == {
         ">=0.5.2",
-        "<0.6",
+        "<0.7",  # 0.6 renames the scoring methods; sm_parc.scoring accepts both names
     }
     installed = tuple(int(x) for x in version("sm-arp").split(".")[:3])
     assert installed >= (0, 5, 2)

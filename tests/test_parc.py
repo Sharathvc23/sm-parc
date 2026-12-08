@@ -2,7 +2,7 @@
 
 Per GOVERNANCE: the test suite is the authoritative behavioural spec. Every
 guarantee ("verifiable, recomputable, admitted without trusting the issuer's
-server", "bound to the corroborated nanda-rep/0.2 score") gets a happy path;
+server", "bound to the corroborated sm-rep/0.2 score") gets a happy path;
 every adversarial claim gets a hostile-path test.
 """
 
@@ -14,6 +14,8 @@ from typing import Any
 
 import jcs
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sm_arp.vrp import SCORING_METHOD as ARP_SCORING_METHOD
+from sm_arp.vrp import SCORING_METHOD_V2 as ARP_SCORING_METHOD_V2
 from sm_arp.vrp import build_ledger, cosign_receipt, did_from_sk
 
 from sm_parc import (
@@ -53,7 +55,7 @@ def admit(vc: dict[str, Any], **kw: Any) -> AdmissionResult:
 def _receipt(n: int, *, corroborated: bool = True, category: str = "purchase") -> dict[str, Any]:
     """An ARP-shaped receipt issued by the subject. When ``corroborated`` it names
     a distinct counterparty and carries that counterparty's co-signature — the
-    nanda-rep/0.2 gate that distinguishes earned reputation from self-dealing."""
+    sm-rep/0.2 gate that distinguishes earned reputation from self-dealing."""
     action: dict[str, Any] = {
         "category": category,
         "human_summary": f"a{n}",
@@ -77,7 +79,7 @@ def _receipt(n: int, *, corroborated: bool = True, category: str = "purchase") -
 
 
 def _ledger(
-    n: int = 3, *, corroborated: bool = True, method: str = "nanda-rep/0.2"
+    n: int = 3, *, corroborated: bool = True, method: str = ARP_SCORING_METHOD_V2
 ) -> dict[str, Any]:
     return build_ledger(
         subject=SUBJECT_DID,
@@ -124,7 +126,7 @@ def test_credential_subject_mirrors_v2_ledger() -> None:
     vc = _vc(ledger=ledger)
     s = vc["credentialSubject"]
     assert s["id"] == SUBJECT_DID
-    assert s["scoring_method"] == "nanda-rep/0.2"
+    assert s["scoring_method"] == ARP_SCORING_METHOD_V2
     assert s["behavioral_merkle_root"] == ledger["behavioral_merkle_root"]
     assert s["reputation_score"] == ledger["reputation_score"]
     # the 0.2 facet carries the corroboration rate (1.0 — all receipts co-signed)
@@ -138,12 +140,12 @@ def test_tampered_credential_fails_proof() -> None:
     assert verify_credential_proof(vc) is False
 
 
-# ── admission (nanda-rep/0.2) ──────────────────────────────────────
+# ── admission (sm-rep/0.2) ──────────────────────────────────────
 
 
 def test_admit_corroborated_agent() -> None:
     # A corroborated agent (every receipt co-signed by a distinct counterparty) has
-    # a non-zero nanda-rep/0.2 score and is admitted.
+    # a non-zero sm-rep/0.2 score and is admitted.
     ledger = _ledger()
     vc = _vc(ledger=ledger)
     res = admit(vc, policy=_policy(), ledger=ledger, is_valid=_always, now="2026-06-08T00:00:00Z")
@@ -152,17 +154,17 @@ def test_admit_corroborated_agent() -> None:
 
 
 def test_v01_facet_rejected_at_gate() -> None:
-    # A credential carrying the un-corroborated nanda-rep/0.1 score is rejected: the
+    # A credential carrying the un-corroborated sm-rep/0.1 score is rejected: the
     # gate admits only on the collusion-resistant 0.2 score.
-    ledger = _ledger(method="nanda-rep/0.1")
+    ledger = _ledger(method=ARP_SCORING_METHOD)
     vc = _vc(ledger=ledger)
-    assert vc["credentialSubject"]["scoring_method"] == "nanda-rep/0.1"
+    assert vc["credentialSubject"]["scoring_method"] == ARP_SCORING_METHOD
     res = admit(vc, policy=_policy(), ledger=ledger, is_valid=_always)
     assert not res.ok and res.stage == "scoring_method_unsupported"
 
 
 def test_uncorroborated_score_severed_below_threshold() -> None:
-    # A wash-trading agent whose receipts are NOT corroborated: its nanda-rep/0.2
+    # A wash-trading agent whose receipts are NOT corroborated: its sm-rep/0.2
     # score is severed to 0 (uncorroborated receipts earn nothing), so it fails the
     # threshold even though it presents a self-consistent 0.2 credential.
     ledger = _ledger(corroborated=False)
@@ -258,7 +260,7 @@ def test_refs_only_ledger_not_recomputable() -> None:
         receipts=[_receipt(i) for i in range(3)],
         is_valid=_always,
         as_of="2026-06-07T00:00:00Z",
-        method="nanda-rep/0.2",
+        method=ARP_SCORING_METHOD_V2,
         inline=False,
     )
     res = admit(vc, policy=_policy(), ledger=refs, is_valid=_always)
@@ -319,7 +321,7 @@ def _anchor_ledger(receipts: list[dict[str, Any]]) -> dict[str, Any]:
         receipts=receipts,
         is_valid=_always,
         as_of="2026-06-07T00:00:00Z",
-        method="nanda-rep/0.2",
+        method=ARP_SCORING_METHOD_V2,
     )
 
 
@@ -545,7 +547,7 @@ def test_ledger_of_another_agent_rejected() -> None:
         receipts=foreign,
         is_valid=_always,
         as_of="2026-06-07T00:00:00Z",
-        method="nanda-rep/0.2",
+        method=ARP_SCORING_METHOD_V2,
     )
     assert ledger["reputation_score"] > 0
     vc = _vc(ledger=ledger)
@@ -561,7 +563,7 @@ def test_single_foreign_receipt_among_own_rejected() -> None:
         receipts=receipts,
         is_valid=_always,
         as_of="2026-06-07T00:00:00Z",
-        method="nanda-rep/0.2",
+        method=ARP_SCORING_METHOD_V2,
     )
     vc = _vc(ledger=ledger)
     res = admit(vc, policy=_policy(), ledger=ledger, is_valid=_always)

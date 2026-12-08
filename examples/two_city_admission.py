@@ -3,26 +3,26 @@
 Two cities, two different ``did:key`` identities, no shared infrastructure:
 
   * **City A** is the *issuer*. It watches two visiting agents earn ARP receipts,
-    builds a ``nanda-rep/0.2`` Receipts Ledger for each, and mints a signed
+    builds a ``sm-rep/0.2`` Receipts Ledger for each, and mints a signed
     ``parc/0.1`` ReputationCredential (a W3C VC) over it.
   * **City B** is the *verifier*. It trusts A's ``did:key`` but has **zero access
     to A's receipts store, ledger objects, or live server**. All it ever sees is the
     portable artifact the agent carries — the signed credential plus the inline
     receipts presented *by the agent*. B verifies A's Ed25519 signature, recomputes
-    the corroborated ``nanda-rep/0.2`` facet from the inline receipts, and applies
+    the corroborated ``sm-rep/0.2`` facet from the inline receipts, and applies
     its own threshold.
 
 The two visitors:
 
   * ``honest-visitor`` — every receipt is co-signed by a **distinct** counterparty
-    (real corroboration). ``nanda-rep/0.2`` credits it → high score.
+    (real corroboration). ``sm-rep/0.2`` credits it → high score.
   * ``wash-visitor`` — self-dealing: it co-signs its *own* receipts (counterparty ==
     witness == itself). The signatures are cryptographically valid, so the naive
-    ``nanda-rep/0.1`` score is just as high as the honest agent's. But no *distinct*
-    party corroborates anything, so ``nanda-rep/0.2`` severs it to ~0.
+    ``sm-rep/0.1`` score is just as high as the honest agent's. But no *distinct*
+    party corroborates anything, so ``sm-rep/0.2`` severs it to ~0.
 
 The load-bearing contrast (``demonstrate_naive_gate_would_admit`` below): a *naive*
-City B that admitted on ``nanda-rep/0.1`` would let ``wash-visitor`` straight in —
+City B that admitted on ``sm-rep/0.1`` would let ``wash-visitor`` straight in —
 its signed 0.1 score clears the bar. City B's 0.2 gate rejects it. Same agent, same
 receipts, same threshold; only the scoring method differs.
 
@@ -35,6 +35,7 @@ import hashlib
 import json
 from typing import Any
 
+from sm_arp.vrp import SCORING_METHOD as ARP_SCORING_METHOD
 from sm_arp.vrp import (
     SCORING_METHOD_V2,
     build_ledger,
@@ -89,7 +90,7 @@ def _receipt(
 
     For the honest visitor ``counterparty_did`` / ``cosign_did`` are a DISTINCT
     third party. For the wash visitor they are the subject itself (self-dealing):
-    the co-signature verifies, but ``nanda-rep/0.2`` only credits a co-sign from a
+    the co-signature verifies, but ``sm-rep/0.2`` only credits a co-sign from a
     counterparty *distinct* from the subject, so it is not corroboration.
     """
     action: dict[str, Any] = {
@@ -133,7 +134,7 @@ def wash_receipts() -> list[dict[str, Any]]:
     """Three SELF-DEALT receipts: the agent is its own counterparty + witness.
 
     The co-signatures verify, but the counterparty is not distinct from the
-    subject, so nanda-rep/0.2 does not count any of them as corroboration.
+    subject, so sm-rep/0.2 does not count any of them as corroboration.
     """
     return [
         _receipt(
@@ -150,7 +151,7 @@ def wash_receipts() -> list[dict[str, Any]]:
 def city_a_issues(
     *, subject_did: str, receipts: list[dict[str, Any]], cred_id: str
 ) -> dict[str, Any]:
-    """City A: build a nanda-rep/0.2 ledger + mint a signed PARC over it.
+    """City A: build a sm-rep/0.2 ledger + mint a signed PARC over it.
 
     Returns the portable artifact ``{"vc": ..., "ledger": ...}`` the visiting agent
     carries to City B. (The ledger here is the inline-receipts ledger that travels
@@ -161,7 +162,7 @@ def city_a_issues(
         receipts=receipts,
         is_valid=always_valid,
         as_of=VALID_FROM,
-        method="nanda-rep/0.2",
+        method=SCORING_METHOD_V2,
     )
     vc = build_reputation_credential(
         ledger=ledger,
@@ -191,7 +192,7 @@ def city_b_admits(presented_artifact_json: str, *, presenter_did: str) -> Admiss
     artifact = json.loads(presented_artifact_json)
     policy = AdmissionPolicy(
         trusted_issuers={CITY_A_DID},
-        required_scoring_method=SCORING_METHOD_V2,  # nanda-rep/0.2 only
+        required_scoring_method=SCORING_METHOD_V2,  # the corroborated method only
         min_reputation_score=MIN_SCORE,
         require_recomputation=True,
     )
@@ -208,13 +209,13 @@ def city_b_admits(presented_artifact_json: str, *, presenter_did: str) -> Admiss
 def demonstrate_naive_gate_would_admit(
     presented_artifact_json: str, *, presenter_did: str
 ) -> AdmissionResult:
-    """The load-bearing contrast: a NAIVE City B admitting on nanda-rep/0.1.
+    """The load-bearing contrast: a NAIVE City B admitting on sm-rep/0.1.
 
     A naive verifier trusts the un-corroborated 0.1 score and (like every chapter
     that does not recompute) skips recomputation. We re-issue the SAME receipts as a
     0.1-method credential and run that naive gate. The wash agent's 0.1 score is just
     as high as an honest agent's, so the naive gate ADMITS it — exactly the hole that
-    nanda-rep/0.2 closes.
+    sm-rep/0.2 closes.
     """
     artifact = json.loads(presented_artifact_json)
     receipts = artifact["ledger"]["receipts"]
@@ -224,7 +225,7 @@ def demonstrate_naive_gate_would_admit(
         receipts=receipts,
         is_valid=always_valid,
         as_of=VALID_FROM,
-        method="nanda-rep/0.1",
+        method=ARP_SCORING_METHOD,
     )
     naive_vc = build_reputation_credential(
         ledger=naive_ledger,
@@ -236,7 +237,7 @@ def demonstrate_naive_gate_would_admit(
     )
     naive_policy = AdmissionPolicy(
         trusted_issuers={CITY_A_DID},
-        required_scoring_method="nanda-rep/0.1",
+        required_scoring_method=ARP_SCORING_METHOD,
         min_reputation_score=MIN_SCORE,
         require_recomputation=False,  # the naive chapter does not recompute
     )
@@ -244,7 +245,7 @@ def demonstrate_naive_gate_would_admit(
 
 
 def _score_01(receipts: list[dict[str, Any]]) -> float:
-    """The naive nanda-rep/0.1 score (no corroboration) — for the contrast column."""
+    """The naive sm-rep/0.1 score (no corroboration) — for the contrast column."""
     return reputation_score(receipts, is_valid=always_valid)
 
 
@@ -291,12 +292,11 @@ def build_fixture() -> dict[str, Any]:
 
         if result.ok:
             line = (
-                f"{persona} admitted: corroborated nanda-rep/0.2 "
-                f"score {score_02:.1f} >= {MIN_SCORE}"
+                f"{persona} admitted: corroborated sm-rep/0.2 score {score_02:.1f} >= {MIN_SCORE}"
             )
         else:
             line = (
-                f"{persona} rejected ({result.stage}): nanda-rep/0.2 score {score_02:.1f} "
+                f"{persona} rejected ({result.stage}): sm-rep/0.2 score {score_02:.1f} "
                 f"< {MIN_SCORE} -- its high 0.1 score ({score_01:.1f}) is un-corroborated "
                 f"self-dealing"
             )
@@ -344,7 +344,7 @@ def main() -> None:
     print("headline: reputation that travels, collusion that can't")
     print(f"City A (issuer)  : {CITY_A_DID}")
     print(f"City B (verifier): {CITY_B_DID}")
-    print(f"City B policy    : trust={{A}}  method=nanda-rep/0.2  min_score={MIN_SCORE}")
+    print(f"City B policy    : trust={{A}}  method=sm-rep/0.2  min_score={MIN_SCORE}")
     print()
     print("City B admission decisions (from credential + inline receipts only):")
     header = (
@@ -382,8 +382,8 @@ def main() -> None:
     naive_decision = "ADMIT" if naive.ok else "REJECT"
     real_decision = "ADMIT" if real.ok else "REJECT"
     print("load-bearing contrast for wash-visitor (same receipts, same threshold):")
-    print(f"  naive City B' on nanda-rep/0.1 : {naive_decision} ({naive.stage})")
-    print(f"  real  City B  on nanda-rep/0.2 : {real_decision} ({real.stage})")
+    print(f"  naive City B' on sm-rep/0.1 : {naive_decision} ({naive.stage})")
+    print(f"  real  City B  on sm-rep/0.2 : {real_decision} ({real.stage})")
 
     assert naive.ok and naive.stage == "admitted", "naive 0.1 gate must admit wash"
     assert not real.ok and real.stage == "below_threshold", "0.2 gate must reject wash"

@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] — Unreleased
+
+### Changed
+- **Scoring methods renamed, old names still accepted** (SPEC §2.1). The corroborated
+  method is now `sm-rep/0.2` and the self-attested one `sm-rep/0.1`; they were
+  `nanda-rep/0.2` and `nanda-rep/0.1`. `AdmissionPolicy.required_scoring_method`
+  defaults to `sm-rep/0.2`, and a ledger without a `scoring_method` gives a credential
+  labelled `sm-rep/0.2`.
+- **The gate accepts both names** (§4 step 9). Each old name is treated exactly as its
+  new name, in the credential and in the policy: a `nanda-rep/0.2` credential is still
+  admitted, a policy that names `nanda-rep/0.2` admits a `sm-rep/0.2` credential, and
+  the un-corroborated method is rejected under either name. Any other string is not an
+  alias. A credential mirrors its ledger's `scoring_method` as written and is never
+  rewritten, so a credential issued under an old name keeps verifying byte for byte.
+- The names are defined in sm-parc (`sm_parc.scoring`), not taken from sm-arp, so the
+  gate behaves the same whichever sm-arp release is installed. The sm-arp requirement
+  is now `>=0.5.2,<0.7`: the floor is unchanged, and the cap admits the sm-arp release
+  that writes the new names.
+
+### Added
+- `SCORING_METHOD`, `SCORING_METHOD_V2`, `LEGACY_SCORING_METHOD`,
+  `LEGACY_SCORING_METHOD_V2`, `SCORING_METHOD_ALIASES`, `canonical_scoring_method` and
+  `same_scoring_method`, exported from `sm_parc`.
+- Stored vectors under the new name: `vectors/parc/0.1-pq-signatures-sm-rep/` (the
+  same ten cases) and `vectors/parc/0.1/sm-rep-01-inline.json`.
+  `scripts/gen_pq_vectors.py` now writes only this set.
+- Tests: `tests/test_wire_names.py`; `tests/test_pq_vectors.py` runs every check over
+  both sets and pins the SHA-256 of each legacy vector.
+
+### Deprecated
+- `nanda-rep/0.1` and `nanda-rep/0.2` are deprecated aliases, accepted at least until
+  0.6.0. The vectors that carry them (`vectors/parc/0.1-pq-signatures/`,
+  `vectors/parc/0.1/legacy-01-inline.json`) are kept as a pinned legacy set; their bytes
+  are unchanged and they verify as before.
+
 ## [0.4.2] — Unreleased
 
 ### Fixed

@@ -34,7 +34,7 @@ re-centralizes trust, the second destroys the value of accumulated behaviour.
 ## 3. The reputation-credential primitive
 
 A ReputationCredential is the smallest envelope that makes a VRP facet portable: the
-W3C VC carries the `behavioral_merkle_root` + corroborated `nanda-rep/0.2` scores + subject, signed
+W3C VC carries the `behavioral_merkle_root` + corroborated `sm-rep/0.2` scores + subject, signed
 by an issuer the verifier can name. The admission gate is then a pure function —
 credential + ledger + policy in, admit/reject out — whose core step is VRP
 recomputation. The design follows from the axioms: because recomputation is
@@ -84,7 +84,7 @@ attach an ML-DSA signature next to the Ed25519 proof, following the hybrid profi
 ```
   ARP (receipt)  ──►  VRP / sm_arp.vrp  ──►  PARC
   what an agent       behavioral_merkle_root   ReputationCredential (W3C VC)
-  did, signed         + nanda-rep/0.2 + Ledger     + admission gate (recompute + verify)
+  did, signed         + sm-rep/0.2 + Ledger     + admission gate (recompute + verify)
                                                │
                           sm-conformance ──────┘  (Ed25519/JCS signing pattern)
 ```
@@ -100,7 +100,7 @@ domain (community → marketplace → enterprise) and carries one PARC through a
 
 ![The three-city journey](docs/images/journey.png)
 
-The corroborated `nanda-rep/0.2` score **compounds** as the agent transacts (60 → 130 →
+The corroborated `sm-rep/0.2` score **compounds** as the agent transacts (60 → 130 →
 200) and is what opens the high-bar enterprise gate; shown cold, the same agent is
 rejected. This is axiom 1 in action — admission is the verifier's *own* recomputation, not
 the issuer's word.

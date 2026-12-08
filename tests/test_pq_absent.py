@@ -169,10 +169,10 @@ def test_importing_and_verifying_never_imports_the_extra() -> None:
     """A fresh interpreter: import, issue and verify a plain credential."""
     code = (
         "import sys, hashlib\n"
-        "from sm_arp.vrp import build_ledger\n"
+        "from sm_arp.vrp import SCORING_METHOD_V2, build_ledger\n"
         "import sm_parc\n"
         "led = build_ledger(subject='did:key:zX', receipts=[], is_valid=lambda r: True,"
-        " as_of='2026-06-07T00:00:00Z', method='nanda-rep/0.2')\n"
+        " as_of='2026-06-07T00:00:00Z', method=SCORING_METHOD_V2)\n"
         "vc = sm_parc.build_reputation_credential(ledger=led, issuer_sk=bytes(32),"
         " valid_from='2026-06-07T00:00:00Z', valid_until='2026-07-07T00:00:00Z')\n"
         "assert sm_parc.verify_credential(vc).ok\n"
