@@ -198,7 +198,7 @@ def build_reputation_credential(
     ledger and re-runs collusion severance itself (see ``THREATMODEL.md``).
 
     ``credentialSubject`` IS the VRP facet: the ledger's
-    ``behavioral_merkle_root`` + nanda-rep scores + subject + ledger pointer. The
+    ``behavioral_merkle_root`` + reputation scores + subject + ledger pointer. The
     facet mirrors the ledger's own ``scoring_method`` (defaulting to the
     corroborated ``nanda-rep/0.2``); when the ledger is ``nanda-rep/0.2`` the facet
     also carries its ``corroboration_rate`` (the 0.2 collusion-resistance signal).
