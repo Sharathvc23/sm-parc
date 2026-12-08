@@ -9,10 +9,14 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - **Two-phase rename of the scoring methods** (SPEC §2.1): `nanda-rep/0.1` →
   `sm-rep/0.1` and `nanda-rep/0.2` → `sm-rep/0.2`. In this release (phase 1) the
-  defaults are unchanged: credentials copy their ledger's `scoring_method` (a ledger
-  without one gives `nanda-rep/0.2`), and `AdmissionPolicy.required_scoring_method`
-  defaults to `nanda-rep/0.2`. The default output is what 0.4.2 wrote for the same
-  inputs. The new names become the default in 0.6.0 (phase 2).
+  defaults are unchanged: credentials copy their ledger's `scoring_method`, and
+  `AdmissionPolicy.required_scoring_method` defaults to `nanda-rep/0.2`. The default
+  output is what 0.4.2 wrote for the same inputs.
+- **`build_reputation_credential` refuses a ledger without `scoring_method`**
+  (`ValueError`). 0.4.2 labelled such a ledger `nanda-rep/0.2`, but sm-arp scores it
+  with the 0.1 formula, so the credential claimed a method the ledger was not scored
+  with (the gate then refused it with `score_mismatch`). Ledgers built by sm-arp's
+  `build_ledger` always carry the method, so its output is not affected. The new names become the default in 0.6.0 (phase 2).
 - **The gate admits both names** (§4 step 9). Each old name is treated exactly as its
   new name, in the credential and in the policy. The un-corroborated method is
   rejected under either name.
@@ -54,9 +58,10 @@ sm-dissociation-receipt):
 - **Writing.** The old names stay the default for writing throughout the 0.5.x
   release line, and the new names are opt-in. The new names become the default in
   0.6.0.
-- **Badge files.** A repository that ships `.nanda/conformance.json` ships
-  `.sm/conformance.json` next to it, with identical bytes, through the 0.6.x release
-  line.
+- **Badge files.** This package ships no badge file. For a runtime that does, the
+  sm-conformance rule applies: a runtime that ships `.nanda/conformance.json` keeps shipping it next to
+  `.sm/conformance.json`, with identical bytes, through sm-conformance 0.6.x. From
+  sm-conformance 0.7.0, shipping only `.sm/conformance.json` is the default.
 
 The vectors that carry the old name (`vectors/parc/0.1-pq-signatures/`,
 `vectors/parc/0.1/legacy-01-inline.json`) are kept as a pinned legacy set; their

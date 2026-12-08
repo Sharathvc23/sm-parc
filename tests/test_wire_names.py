@@ -183,10 +183,21 @@ def test_default_credential_carries_the_old_name() -> None:
     assert _credential(ledger())["credentialSubject"]["scoring_method"] == "nanda-rep/0.2"
 
 
-def test_ledger_without_a_method_gets_the_default_name() -> None:
+@pytest.mark.parametrize("opt_in", [None, NEUTRAL_SCORING_METHOD_V2, SCORING_METHOD_V2])
+def test_ledger_without_a_method_is_refused(opt_in: str | None) -> None:
+    """sm-arp scores a method-less ledger with the 0.1 formula, so the builder must
+    not label it 0.2, with or without the opt-in."""
     led = ledger()
     del led["scoring_method"]
-    assert _credential(led)["credentialSubject"]["scoring_method"] == "nanda-rep/0.2"
+    with pytest.raises(ValueError, match="no scoring_method"):
+        _credential(led, scoring_method=opt_in)
+
+
+def test_ledger_with_a_null_method_is_refused() -> None:
+    led = ledger()
+    led["scoring_method"] = None
+    with pytest.raises(ValueError):
+        _credential(led, scoring_method=NEUTRAL_SCORING_METHOD_V2)
 
 
 def test_opt_in_writes_the_new_name_over_an_old_name_ledger() -> None:

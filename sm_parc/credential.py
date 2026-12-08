@@ -41,7 +41,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from . import pq as _pq
 from .context import CONTEXT_V2, CREDENTIAL_TYPE, PARC_CONTEXT, PROOF_TYPE
 from .pq import PQ_EXTENSION_KEY, PQKeyResolver
-from .scoring import SCORING_METHOD_V2, is_known_scoring_method, same_scoring_method
+from .scoring import is_known_scoring_method, same_scoring_method
 
 if TYPE_CHECKING:
     from sm_signing import BindingStore, Signer
@@ -187,11 +187,12 @@ def build_reputation_credential(
     """Build + sign a ReputationCredential over ``ledger``.
 
     ``credentialSubject.scoring_method`` is, by default, the ledger's own
-    ``scoring_method`` as written (``SCORING_METHOD_V2``, ``nanda-rep/0.2`` in 0.5.x,
-    when the ledger has none). Pass ``scoring_method`` to write another name of the
-    SAME method, for example ``NEUTRAL_SCORING_METHOD_V2`` (``sm-rep/0.2``) to opt in
-    to the new name over a ledger that sm-arp labelled ``nanda-rep/0.2``. It must be
-    one of the four known names and name the ledger's method, else ``ValueError``.
+    ``scoring_method`` as written. A ledger without one raises ``ValueError``: sm-arp
+    scores such a ledger with the 0.1 formula, so it cannot be labelled. Pass
+    ``scoring_method`` to write another name of the SAME method, for example
+    ``NEUTRAL_SCORING_METHOD_V2`` (``sm-rep/0.2``) to opt in to the new name over a
+    ledger that sm-arp labelled ``nanda-rep/0.2``. It must be one of the four known
+    names and name the ledger's method, else ``ValueError``.
 
     The credential ALWAYS carries an ``id``: ``credential_id`` when supplied (a
     non-empty string), else a freshly generated ``urn:uuid:<uuid4>``. Revocation at
@@ -243,7 +244,14 @@ def build_reputation_credential(
     if window_start > window_end:
         raise ValueError("valid_from is after valid_until")
     issuer_did = issuer_did or did_from_private_key(issuer_sk)
-    method = ledger.get("scoring_method", SCORING_METHOD_V2)
+    if "scoring_method" not in ledger:
+        # sm-arp scores a ledger without a method with the 0.1 formula; labelling it
+        # 0.2 here would mint a credential for a method the ledger was not scored with.
+        raise ValueError(
+            "ledger has no scoring_method; build it with sm-arp's build_ledger, which "
+            "always records the method"
+        )
+    method = ledger["scoring_method"]
     if scoring_method is not None:
         if not is_known_scoring_method(scoring_method):
             raise ValueError(f"unknown scoring method {scoring_method!r}")

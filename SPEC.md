@@ -58,8 +58,10 @@ Each scoring method has an old name and a new name. The maths is the same under 
 | `nanda-rep/0.2` | `sm-rep/0.2` |
 
 - **Phase 1 (0.5.x).** An issuer writes the old name by default: a credential copies
-  its ledger's `scoring_method` as written, and a ledger without one gives
-  `nanda-rep/0.2`. `policy.required_scoring_method` defaults to `nanda-rep/0.2`. An
+  its ledger's `scoring_method` as written. An issuer MUST NOT build a credential over
+  a ledger that has no `scoring_method`: sm-arp scores such a ledger with the 0.1
+  formula, so no method label would be true (the reference issuer raises
+  `ValueError`). `policy.required_scoring_method` defaults to `nanda-rep/0.2`. An
   issuer MAY opt in to the new name (`build_reputation_credential(...,
   scoring_method="sm-rep/0.2")`, or a ledger that already carries it).
 - **Phase 2 (0.6.0).** The new names become the default for writing.
@@ -82,9 +84,10 @@ sm-dissociation-receipt):
 - **Writing.** The old names stay the default for writing throughout the 0.5.x
   release line, and the new names are opt-in. The new names become the default in
   0.6.0.
-- **Badge files.** A repository that ships `.nanda/conformance.json` ships
-  `.sm/conformance.json` next to it, with identical bytes, through the 0.6.x release
-  line.
+- **Badge files.** This package ships no badge file. For a runtime that does, the
+  sm-conformance rule applies: a runtime that ships `.nanda/conformance.json` keeps shipping it next to
+  `.sm/conformance.json`, with identical bytes, through sm-conformance 0.6.x. From
+  sm-conformance 0.7.0, shipping only `.sm/conformance.json` is the default.
 
 ## 3. The ReputationCredential
 
