@@ -37,7 +37,6 @@ import hashlib
 from typing import Any
 
 from sm_arp.vrp import (
-    SCORING_METHOD_V2,
     build_ledger,
     cosign_receipt,
     did_from_sk,
@@ -45,6 +44,7 @@ from sm_arp.vrp import (
 )
 
 from sm_parc import (
+    SCORING_METHOD_V2,
     AdmissionPolicy,
     AdmissionResult,
     admit,

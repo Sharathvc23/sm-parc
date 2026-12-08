@@ -147,7 +147,7 @@ def test_sm_parc_requires_sm_arp_0_5_2() -> None:
     (arp,) = [r for r in requires("sm-parc") or [] if r.replace("_", "-").startswith("sm-arp")]
     assert set(arp.split(";")[0].removeprefix("sm-arp").replace(" ", "").split(",")) == {
         ">=0.5.2",
-        "<0.6",
+        "<0.7",  # 0.6 adds the new scoring-method names; sm_parc.scoring accepts both
     }
     installed = tuple(int(x) for x in version("sm-arp").split(".")[:3])
     assert installed >= (0, 5, 2)

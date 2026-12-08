@@ -265,7 +265,7 @@ result.pq_key_source  # "resolver" | "pinned" | "inline" | None
 ## Installation
 
 ```bash
-pip install sm-parc          # depends on sm-arp>=0.5.2,<0.6 (carries sm_arp.vrp)
+pip install sm-parc          # depends on sm-arp>=0.5.2,<0.7 (carries sm_arp.vrp)
 pip install 'sm-parc[pq]'    # optional: post-quantum (ML-DSA) signatures
 # working draft: pip install git+https://github.com/Sharathvc23/sm-parc.git
 ```
@@ -278,6 +278,10 @@ from sm_parc import build_reputation_credential, AdmissionPolicy, admit
 
 # Issuer (chapter or auditor) builds a corroborated nanda-rep/0.2 ledger from an
 # agent's receipts, then a parc/0.1 VC over it.
+# Build ledgers with the name every supported sm-arp scores as the corroborated
+# method, "nanda-rep/0.2" (sm_parc.SCORING_METHOD_V2 in 0.5.x). The name only labels
+# the ledger: sm-arp 0.5.x scores any other name, "sm-rep/0.2" included, with the 0.1
+# formula, and the gate then refuses the credential (score_mismatch).
 ledger = build_ledger(subject=agent_did, receipts=receipts, method="nanda-rep/0.2",
                       is_valid=lambda r: verify_receipt(r).ok, as_of="2026-06-07T00:00:00Z")
 vc = build_reputation_credential(ledger=ledger, issuer_sk=chapter_sk,
@@ -303,6 +307,53 @@ result = admit(
 )
 assert result.ok and not result.warnings  # admitted, without trusting the issuer's server
 ```
+
+## Upgrading from 0.4.x to 0.5.0
+
+The scoring methods have new names, introduced in two phases (SPEC §2.1):
+`nanda-rep/0.1` → `sm-rep/0.1` and `nanda-rep/0.2` → `sm-rep/0.2`.
+
+- **0.5.x writes the old names by default**, exactly as 0.4.x did. Credentials copy
+  their ledger's `scoring_method`, and `AdmissionPolicy.required_scoring_method`
+  defaults to `nanda-rep/0.2`. These defaults are sm-parc's own constants
+  (`sm_parc.SCORING_METHOD_V2`); they never come from the installed sm-arp.
+- **Opt in to the new name** with `build_reputation_credential(...,
+  scoring_method=NEUTRAL_SCORING_METHOD_V2)`, or with a policy
+  `AdmissionPolicy(required_scoring_method=NEUTRAL_SCORING_METHOD_V2)`. The new names
+  become the default in 0.6.0.
+- **0.5.x admits both names** and treats each old name exactly as its new name. It
+  rejects any other string (`scoring_method_unsupported`), even one that the policy
+  names itself.
+- **Build ledgers with `nanda-rep/0.2`.** `sm_parc.NEUTRAL_SCORING_METHOD_V2` is a
+  label for credentials and policies. Passed to sm-arp 0.5.x `build_ledger`, it gives a
+  ledger scored with the 0.1 formula, which the gate refuses.
+
+**What older gates do.** A sm-parc 0.4.x gate knows only `nanda-rep/0.2`, so it rejects
+every `sm-rep/0.2` credential (`scoring_method_unsupported`). It fails closed, but the
+agent is locked out.
+
+**Safe order:**
+
+1. Upgrade every admitting gate to sm-parc 0.5.x first.
+2. Only then let issuers opt in to `sm-rep/0.2` (or move to 0.6.0, where it is the
+   default).
+3. Never upgrade sm-arp on its own next to sm-parc 0.4.x. 0.4.x caps sm-arp below 0.6,
+   and `pip install -U sm-arp` can still install 0.6 with only a warning. Upgrade
+   sm-parc and sm-arp in the same step.
+
+**Deprecation policy** (worded the same in sm-arp, sm-parc, sm-conformance and
+sm-dissociation-receipt):
+
+- **Verifying.** The old names are always accepted when verifying signed or stored
+  data. Signed ledgers, credentials and badges live a long time, so verification of
+  the old names is not removed.
+- **Writing.** The old names stay the default for writing throughout the 0.5.x
+  release line, and the new names are opt-in. The new names become the default in
+  0.6.0.
+- **Badge files.** This package ships no badge file. For a runtime that does, the
+  sm-conformance rule applies: a runtime that ships `.nanda/conformance.json` keeps shipping it next to
+  `.sm/conformance.json`, with identical bytes, through sm-conformance 0.6.x. From
+  sm-conformance 0.7.0, shipping only `.sm/conformance.json` is the default.
 
 ## Upgrading from 0.3.x to 0.4.0
 

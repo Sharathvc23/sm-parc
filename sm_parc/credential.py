@@ -37,11 +37,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
-from sm_arp.vrp import SCORING_METHOD_V2
 
 from . import pq as _pq
 from .context import CONTEXT_V2, CREDENTIAL_TYPE, PARC_CONTEXT, PROOF_TYPE
 from .pq import PQ_EXTENSION_KEY, PQKeyResolver
+from .scoring import is_known_scoring_method, same_scoring_method
 
 if TYPE_CHECKING:
     from sm_signing import BindingStore, Signer
@@ -182,8 +182,17 @@ def build_reputation_credential(
     ledger_uri: str | None = None,
     pq_signer: Signer | Sequence[Signer] | None = None,
     include_pq_pub: bool = True,
+    scoring_method: str | None = None,
 ) -> dict[str, Any]:
     """Build + sign a ReputationCredential over ``ledger``.
+
+    ``credentialSubject.scoring_method`` is, by default, the ledger's own
+    ``scoring_method`` as written. A ledger without one raises ``ValueError``: sm-arp
+    scores such a ledger with the 0.1 formula, so it cannot be labelled. Pass
+    ``scoring_method`` to write another name of the SAME method, for example
+    ``NEUTRAL_SCORING_METHOD_V2`` (``sm-rep/0.2``) to opt in to the new name over a
+    ledger that sm-arp labelled ``nanda-rep/0.2``. It must be one of the four known
+    names and name the ledger's method, else ``ValueError``.
 
     The credential ALWAYS carries an ``id``: ``credential_id`` when supplied (a
     non-empty string), else a freshly generated ``urn:uuid:<uuid4>``. Revocation at
@@ -235,10 +244,26 @@ def build_reputation_credential(
     if window_start > window_end:
         raise ValueError("valid_from is after valid_until")
     issuer_did = issuer_did or did_from_private_key(issuer_sk)
+    if "scoring_method" not in ledger:
+        # sm-arp scores a ledger without a method with the 0.1 formula; labelling it
+        # 0.2 here would mint a credential for a method the ledger was not scored with.
+        raise ValueError(
+            "ledger has no scoring_method; build it with sm-arp's build_ledger, which "
+            "always records the method"
+        )
+    method = ledger["scoring_method"]
+    if scoring_method is not None:
+        if not is_known_scoring_method(scoring_method):
+            raise ValueError(f"unknown scoring method {scoring_method!r}")
+        if not same_scoring_method(scoring_method, method):
+            raise ValueError(
+                f"scoring_method {scoring_method!r} does not name the ledger's method {method!r}"
+            )
+        method = scoring_method
     subject: dict[str, Any] = {
         "id": ledger["subject"],
         "behavioral_merkle_root": ledger.get("behavioral_merkle_root"),
-        "scoring_method": ledger.get("scoring_method", SCORING_METHOD_V2),
+        "scoring_method": method,
         "reputation_score": ledger.get("reputation_score"),
         "validity_rate": ledger.get("validity_rate"),
         "receipt_count": ledger.get("receipt_count"),

@@ -2,7 +2,7 @@
 
 **Version (wire):** `parc/0.1`
 **Status:** Working Draft. Reviewable, not yet frozen.
-**Last updated:** 2026-12-06 (gate profile 0.4.0: optional post-quantum signatures, §3.4)
+**Last updated:** 2026-12-08 (0.5.0: scoring methods get new names in two phases, §2.1)
 
 > **Source of truth.** When a runtime disagrees with this specification, the
 > runtime is wrong by definition. Behaviour changes require a PR to this document
@@ -48,6 +48,47 @@ disclosure are out of scope. PARC composes the first two and verifies the third.
 Acronyms (ARP, VRP, PARC, DAT, VC, DID, JCS, SCC) are expanded in
 [`GLOSSARY.md`](./GLOSSARY.md).
 
+### 2.1 Scoring method names (two-phase rename, from sm-parc 0.5.0)
+
+Each scoring method has an old name and a new name. The maths is the same under both.
+
+| Old name (deprecated) | New name |
+| --- | --- |
+| `nanda-rep/0.1` | `sm-rep/0.1` |
+| `nanda-rep/0.2` | `sm-rep/0.2` |
+
+- **Phase 1 (0.5.x).** An issuer writes the old name by default: a credential copies
+  its ledger's `scoring_method` as written. An issuer MUST NOT build a credential over
+  a ledger that has no `scoring_method`: sm-arp scores such a ledger with the 0.1
+  formula, so no method label would be true (the reference issuer raises
+  `ValueError`). `policy.required_scoring_method` defaults to `nanda-rep/0.2`. An
+  issuer MAY opt in to the new name (`build_reputation_credential(...,
+  scoring_method="sm-rep/0.2")`, or a ledger that already carries it).
+- **Phase 2 (0.6.0).** The new names become the default for writing.
+- **Verifying.** A verifier MUST treat each old name exactly as its new name, in the
+  credential and in `policy.required_scoring_method` (§4 step 9). Only these four
+  strings are scoring methods: any other string, including one that differs only in
+  case or spacing, MUST be rejected, even when the policy names the same string.
+- A value already in a credential is never rewritten: the issuer's proof covers it,
+  so a credential issued under an old name keeps verifying byte for byte.
+- sm-parc 0.4.x gates know only `nanda-rep/0.2` and reject every `sm-rep/0.2`
+  credential (`scoring_method_unsupported`). Upgrade every gate before any issuer
+  writes the new name.
+
+**Deprecation policy** (worded the same in sm-arp, sm-parc, sm-conformance and
+sm-dissociation-receipt):
+
+- **Verifying.** The old names are always accepted when verifying signed or stored
+  data. Signed ledgers, credentials and badges live a long time, so verification of
+  the old names is not removed.
+- **Writing.** The old names stay the default for writing throughout the 0.5.x
+  release line, and the new names are opt-in. The new names become the default in
+  0.6.0.
+- **Badge files.** This package ships no badge file. For a runtime that does, the
+  sm-conformance rule applies: a runtime that ships `.nanda/conformance.json` keeps shipping it next to
+  `.sm/conformance.json`, with identical bytes, through sm-conformance 0.6.x. From
+  sm-conformance 0.7.0, shipping only `.sm/conformance.json` is the default.
+
 ## 3. The ReputationCredential
 
 A `type: ["VerifiableCredential", "ReputationCredential"]` VC. The credential MUST
@@ -57,7 +98,7 @@ than admit something it could never revoke. `validFrom` and `validUntil` MUST bo
 present and MUST be RFC 3339 `date-time` strings carrying an offset (`Z` or `±hh:mm`);
 an issuer MUST NOT mint an offset-less or missing bound, and a verifier MUST reject one
 (`malformed`). The `credentialSubject` MUST carry: `id`, `behavioral_merkle_root`,
-`scoring_method` (`"nanda-rep/0.2"`), `reputation_score`, `validity_rate`,
+`scoring_method` (`"nanda-rep/0.2"`, or its new name `"sm-rep/0.2"`; §2.1), `reputation_score`, `validity_rate`,
 `corroboration_rate`, `receipt_count`, `as_of`. The three rates/scores MUST be finite
 JSON numbers (a verifier MUST reject any other type as `malformed`; JCS cannot encode
 NaN/Infinity, so such a credential cannot carry a verifying proof either). The `reputation_score` is the corroborated, collusion-
@@ -339,7 +380,11 @@ its receipt verifier itself.
 Stored vectors: `vectors/parc/0.1-pq-signatures/` (ten credentials, each with the
 expected verdict under six verifier configurations and under the released 0.3.0) and
 `vectors/parc/0.1/legacy-01-inline.json` (a credential without the container whose
-bytes a 0.4.0 issuer reproduces exactly).
+bytes a 0.4.0 issuer reproduces exactly, as does a 0.5.0 issuer with its defaults).
+These carry `nanda-rep/0.2` and are pinned: their bytes do not change. The same
+vectors with the new name `sm-rep/0.2` (§2.1) are in
+`vectors/parc/0.1-pq-signatures-sm-rep/` and `vectors/parc/0.1/sm-rep-01-inline.json`,
+and every verdict is the same.
 
 ## 4. The admission gate
 
@@ -371,8 +416,10 @@ tests), a verifier MUST evaluate, in order, rejecting at the first failure:
    `2026-07-07T00:00:00Z` although it sorts before it. They are NOT optional — a
    verifier MUST NOT skip the window when the caller supplies no clock.
 8. **presenter_mismatch** — `credentialSubject.id` MUST equal `presenter_did` (§4.6).
-9. **scoring_method_unsupported** — `credentialSubject.scoring_method` MUST equal
-   `policy.required_scoring_method` (default `"nanda-rep/0.2"`). A credential whose
+9. **scoring_method_unsupported** — `credentialSubject.scoring_method` MUST name the
+   same method as `policy.required_scoring_method` (default `"nanda-rep/0.2"`), either
+   name of a method counting as that method and no other string counting at all
+   (§2.1). A credential whose
    facet is the un-corroborated `nanda-rep/0.1` score is rejected here — the gate
    refuses to admit on a score with no collusion resistance (`corroboration_required`).
 10. **wrong_mode** — an inline gate MUST refuse a credential carrying `ledger_uri`, and

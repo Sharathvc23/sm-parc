@@ -4,6 +4,69 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] — Unreleased
+
+### Changed
+- **Two-phase rename of the scoring methods** (SPEC §2.1): `nanda-rep/0.1` →
+  `sm-rep/0.1` and `nanda-rep/0.2` → `sm-rep/0.2`. In this release (phase 1) the
+  defaults are unchanged: credentials copy their ledger's `scoring_method`, and
+  `AdmissionPolicy.required_scoring_method` defaults to `nanda-rep/0.2`. The default
+  output is what 0.4.2 wrote for the same inputs.
+- **`build_reputation_credential` refuses a ledger without `scoring_method`**
+  (`ValueError`). 0.4.2 labelled such a ledger `nanda-rep/0.2`, but sm-arp scores it
+  with the 0.1 formula, so the credential claimed a method the ledger was not scored
+  with (the gate then refused it with `score_mismatch`). Ledgers built by sm-arp's
+  `build_ledger` always carry the method, so its output is not affected. The new names become the default in 0.6.0 (phase 2).
+- **The gate admits both names** (§4 step 9). Each old name is treated exactly as its
+  new name, in the credential and in the policy. The un-corroborated method is
+  rejected under either name.
+- **Only the four known names are scoring methods.** Before, a credential and a policy
+  that named the same unknown string matched; now any other string is
+  `scoring_method_unsupported`, whatever the policy says.
+- **Defaults no longer come from sm-arp.** 0.4.x took its policy default from
+  `sm_arp.vrp.SCORING_METHOD_V2`. The names are now constants in `sm_parc.scoring`, so
+  the defaults are the same whichever sm-arp is installed.
+- The sm-arp requirement is now `>=0.5.2,<0.7`: the floor is unchanged, and the cap
+  admits sm-arp 0.6, which adds the new names.
+
+### Added
+- `build_reputation_credential(..., scoring_method=...)`: write another name of the
+  ledger's method, for example `sm-rep/0.2` over a ledger labelled `nanda-rep/0.2`.
+  An unknown name, or a name of another method, raises `ValueError`.
+- `SCORING_METHOD`, `SCORING_METHOD_V2` (the default names), `LEGACY_SCORING_METHOD`,
+  `LEGACY_SCORING_METHOD_V2`, `NEUTRAL_SCORING_METHOD`, `NEUTRAL_SCORING_METHOD_V2`,
+  `SCORING_METHOD_ALIASES`, `KNOWN_SCORING_METHODS`, `canonical_scoring_method`,
+  `is_known_scoring_method` and `same_scoring_method`, exported from `sm_parc`.
+- Stored vectors under the new name: `vectors/parc/0.1-pq-signatures-sm-rep/` (the
+  same ten cases) and `vectors/parc/0.1/sm-rep-01-inline.json`.
+  `scripts/gen_pq_vectors.py` writes only this set.
+- Tests: `tests/test_wire_names.py`; `tests/test_pq_vectors.py` runs every check over
+  both sets and pins the SHA-256 of each legacy vector.
+
+### Compatibility
+- sm-parc 0.4.x gates reject every `sm-rep/0.2` credential. Upgrade every gate to
+  0.5.x before any issuer writes the new name, and never upgrade sm-arp alone next to
+  sm-parc 0.4.x. The README section "Upgrading from 0.4.x to 0.5.0" gives the order.
+
+### Deprecated
+**Deprecation policy** (worded the same in sm-arp, sm-parc, sm-conformance and
+sm-dissociation-receipt):
+
+- **Verifying.** The old names are always accepted when verifying signed or stored
+  data. Signed ledgers, credentials and badges live a long time, so verification of
+  the old names is not removed.
+- **Writing.** The old names stay the default for writing throughout the 0.5.x
+  release line, and the new names are opt-in. The new names become the default in
+  0.6.0.
+- **Badge files.** This package ships no badge file. For a runtime that does, the
+  sm-conformance rule applies: a runtime that ships `.nanda/conformance.json` keeps shipping it next to
+  `.sm/conformance.json`, with identical bytes, through sm-conformance 0.6.x. From
+  sm-conformance 0.7.0, shipping only `.sm/conformance.json` is the default.
+
+The vectors that carry the old name (`vectors/parc/0.1-pq-signatures/`,
+`vectors/parc/0.1/legacy-01-inline.json`) are kept as a pinned legacy set; their
+bytes are unchanged and they verify as before.
+
 ## [0.4.2] — Unreleased
 
 ### Fixed

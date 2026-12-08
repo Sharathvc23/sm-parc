@@ -7,9 +7,19 @@ Needs the ``pq`` extra. ML-DSA signing is randomized, so a re-run produces
 different (equally valid) signature bytes; the stored files are the vectors, and
 ``tests/test_pq_vectors.py`` verifies them as they are. Re-generate only on purpose.
 
-``vectors/parc/0.1/`` holds a credential made WITHOUT a post-quantum signer. Its
-bytes are fixed: ``tests/test_pq_vectors.py`` rebuilds it and requires the
+``vectors/parc/0.1/`` holds credentials made WITHOUT a post-quantum signer. Their
+bytes are fixed: ``tests/test_pq_vectors.py`` rebuilds each and requires the
 identical bytes, which is the proof that the default output did not change.
+
+Two sets exist since 0.5.0, when the scoring method was renamed from
+``nanda-rep/0.2`` to ``sm-rep/0.2``:
+
+- the pinned legacy set, ``vectors/parc/0.1-pq-signatures/`` and
+  ``vectors/parc/0.1/legacy-01-inline.json``, written before the rename. This
+  script never writes it again; ``--check`` still verifies it, and the suite pins
+  its SHA-256 digests.
+- the current set, ``vectors/parc/0.1-pq-signatures-sm-rep/`` and
+  ``vectors/parc/0.1/sm-rep-01-inline.json``, which is what this script writes.
 
 Every expectation below is written by hand. The generator evaluates each one with
 the current implementation and refuses to write a vector that disagrees.
@@ -30,7 +40,7 @@ import jcs
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from sm_parc import PQ_EXTENSION_KEY, pq_signing_input  # noqa: E402
+from sm_parc import NEUTRAL_SCORING_METHOD_V2, PQ_EXTENSION_KEY, pq_signing_input  # noqa: E402
 from tests import pq_support as s  # noqa: E402
 from tests.pq_vector_eval import CONFIGURATIONS, evaluate  # noqa: E402
 
@@ -275,11 +285,11 @@ def build() -> dict[str, dict[str, Any]]:
     return vectors
 
 
-def legacy_vector() -> dict[str, Any]:
+def plain_vector() -> dict[str, Any]:
     vc = s.credential()
     return {
-        "description": "A credential made WITHOUT a post-quantum signer. Rebuilding it with "
-        "the same inputs must give these exact bytes (default output unchanged since 0.3.0).",
+        "description": "A credential made WITHOUT a post-quantum signer, scoring method "
+        "sm-rep/0.2. Rebuilding it with the same inputs must give these exact bytes.",
         "inputs": {
             "issuer_sk_hex": s.ISSUER_A_SK.hex(),
             "valid_from": s.VALID_FROM,
@@ -299,10 +309,16 @@ def _dump(obj: dict[str, Any]) -> str:
 
 def main(argv: list[str]) -> int:
     s.require_pq()
+    # The set this script writes carries the new name (sm-rep/0.2), opted in.
+    s.DEFAULT_LEDGER_METHOD = NEUTRAL_SCORING_METHOD_V2
     check_only = "--check" in argv
     problems = 0
     vectors = (
-        {p.stem: s.load_vector(p) for p in sorted(s.PQ_VECTORS_DIR.glob("*.json"))}
+        {
+            f"{d.name}/{p.stem}": s.load_vector(p)
+            for d in s.ALL_PQ_VECTORS_DIRS
+            for p in sorted(d.glob("*.json"))
+        }
         if check_only
         else build()
     )
@@ -318,13 +334,11 @@ def main(argv: list[str]) -> int:
         print(f"{problems} disagreement(s); nothing written")
         return 1
     if not check_only:
-        s.PQ_VECTORS_DIR.mkdir(parents=True, exist_ok=True)
-        s.PLAIN_VECTORS_DIR.mkdir(parents=True, exist_ok=True)
+        # Only the current set is written. The legacy set is pinned and never rewritten.
+        s.SM_REP_PQ_VECTORS_DIR.mkdir(parents=True, exist_ok=True)
         for name, vector in vectors.items():
-            (s.PQ_VECTORS_DIR / f"{name}.json").write_text(_dump(vector), encoding="utf-8")
-        (s.PLAIN_VECTORS_DIR / "legacy-01-inline.json").write_text(
-            _dump(legacy_vector()), encoding="utf-8"
-        )
+            (s.SM_REP_PQ_VECTORS_DIR / f"{name}.json").write_text(_dump(vector), encoding="utf-8")
+        s.SM_REP_PLAIN_VECTOR.write_text(_dump(plain_vector()), encoding="utf-8")
     print(f"{len(vectors)} vector(s) {'checked' if check_only else 'written'}")
     return 0
 

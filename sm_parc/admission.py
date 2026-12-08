@@ -14,8 +14,9 @@ recomputation of the ledger:
      (``credentialSubject.id == presenter_did``) — a public credential + ledger
      cannot be replayed by a third party;
   5. the credential's ``scoring_method`` is the corroborated, collusion-resistant
-     ``nanda-rep/0.2`` — a credential carrying the un-corroborated ``nanda-rep/0.1``
-     score is rejected (``scoring_method_unsupported``);
+     ``nanda-rep/0.2``, or its new name ``sm-rep/0.2`` — a credential carrying the
+     un-corroborated ``nanda-rep/0.1`` / ``sm-rep/0.1`` score, or any name that is not
+     one of these four, is rejected (``scoring_method_unsupported``);
   6. the presented ledger is within the execution budget, recomputable, its receipt
      count matches the credential's signed ``receipt_count`` (no withholding), it
      lists no receipt twice, and
@@ -57,7 +58,6 @@ from typing import TYPE_CHECKING, Any
 
 from sm_arp.vrp import (
     DEFAULT_CATEGORY_WEIGHTS,
-    SCORING_METHOD_V2,
     _effective_receipts,
     behavioral_merkle_root,
     corroboration_rate,
@@ -75,6 +75,7 @@ from .credential import (
     pin_conflict,
 )
 from .pq import PQKeyResolver
+from .scoring import SCORING_METHOD_V2, same_scoring_method
 
 if TYPE_CHECKING:
     from sm_signing import BindingStore
@@ -106,6 +107,8 @@ class AdmissionPolicy:
     # The scoring method the gate will admit on. Defaults to the corroborated,
     # collusion-resistant nanda-rep/0.2 — a credential carrying any other method
     # (notably the un-corroborated nanda-rep/0.1) is rejected before recomputation.
+    # Either name of a method is that method (nanda-rep/0.2 is sm-rep/0.2; SPEC §2.1).
+    # The default is sm-parc's own constant, never sm-arp's: the old name in 0.5.x.
     required_scoring_method: str = SCORING_METHOD_V2
     # Anchor rule (both admission modes since 0.2.2): a local allowlist of
     # known-honest "anchor" dids. The presented/fetched ledger must VERIFIABLY
@@ -290,7 +293,9 @@ def _check_envelope(
     # here: that score lets a wash-trading ring inflate itself, so the gate refuses to
     # admit on it (corroboration_required).
     scoring_method = subject.get("scoring_method")
-    if scoring_method != policy.required_scoring_method:
+    # Both names of a method count as that method; a name that is not one of the
+    # four known names never matches, not even itself (SPEC §2.1, §4 step 9).
+    if not same_scoring_method(scoring_method, policy.required_scoring_method):
         return AdmissionResult(
             False,
             "scoring_method_unsupported",

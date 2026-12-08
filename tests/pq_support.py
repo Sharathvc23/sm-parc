@@ -26,7 +26,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sm_arp.vrp import build_ledger, cosign_receipt, did_from_sk
 
 from sm_parc import (
+    LEGACY_SCORING_METHOD_V2,
     PQ_EXTENSION_KEY,
+    SCORING_METHOD_V2,
     AdmissionPolicy,
     PQKeyResolver,
     build_reputation_credential,
@@ -42,7 +44,15 @@ EXPECT_NO_PQ_ENV = "SM_PARC_EXPECT_NO_PQ"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLAIN_VECTORS_DIR = REPO_ROOT / "vectors" / "parc" / "0.1"
+# Pinned legacy set: written before 0.5.0 with the scoring method's old name
+# (nanda-rep/0.2). Never re-generated; its bytes must not change.
 PQ_VECTORS_DIR = REPO_ROOT / "vectors" / "parc" / "0.1-pq-signatures"
+# The same vectors with the current name (sm-rep/0.2), written by
+# scripts/gen_pq_vectors.py since 0.5.0.
+SM_REP_PQ_VECTORS_DIR = REPO_ROOT / "vectors" / "parc" / "0.1-pq-signatures-sm-rep"
+ALL_PQ_VECTORS_DIRS = (PQ_VECTORS_DIR, SM_REP_PQ_VECTORS_DIR)
+LEGACY_PLAIN_VECTOR = PLAIN_VECTORS_DIR / "legacy-01-inline.json"
+SM_REP_PLAIN_VECTOR = PLAIN_VECTORS_DIR / "sm-rep-01-inline.json"
 
 # Two issuing chapters, an agent and its counterparty. Test-only keys.
 ISSUER_A_SK = hashlib.sha256(b"parc-pq-issuer-a").digest()
@@ -156,14 +166,27 @@ def receipt(n: int) -> dict[str, Any]:
     return r
 
 
-def ledger(n: int = 3) -> dict[str, Any]:
-    return build_ledger(
+#: The label ``ledger()`` gives by default. sm-parc's own default (``nanda-rep/0.2``
+#: in 0.5.x); scripts/gen_pq_vectors.py sets it to the new name for the new set.
+DEFAULT_LEDGER_METHOD = SCORING_METHOD_V2
+
+
+def ledger(n: int = 3, *, method: str | None = None) -> dict[str, Any]:
+    """A corroborated ledger labelled ``method`` (default ``DEFAULT_LEDGER_METHOD``).
+
+    It is scored by the installed sm-arp under ``nanda-rep/0.2``, the one name of the
+    corroborated method that every supported sm-arp release scores as such, then
+    labelled ``method``. The two names score identically, so only the label differs.
+    """
+    led = build_ledger(
         subject=SUBJECT,
         receipts=[receipt(i) for i in range(n)],
         is_valid=always,
         as_of="2026-06-07T00:00:00Z",
-        method="nanda-rep/0.2",
+        method=LEGACY_SCORING_METHOD_V2,
     )
+    led["scoring_method"] = DEFAULT_LEDGER_METHOD if method is None else method
+    return led
 
 
 def always(_r: dict[str, Any]) -> bool:

@@ -36,14 +36,19 @@ import json
 from typing import Any
 
 from sm_arp.vrp import (
-    SCORING_METHOD_V2,
     build_ledger,
     cosign_receipt,
     did_from_sk,
     reputation_score,
 )
 
-from sm_parc import AdmissionPolicy, AdmissionResult, admit, build_reputation_credential
+from sm_parc import (
+    SCORING_METHOD_V2,
+    AdmissionPolicy,
+    AdmissionResult,
+    admit,
+    build_reputation_credential,
+)
 from sm_parc.credential import did_from_private_key
 
 # --- fixed identities (deterministic: sha256 of a stable label) --------------

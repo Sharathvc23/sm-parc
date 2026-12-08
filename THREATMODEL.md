@@ -125,7 +125,8 @@ the residual, demonstrated rather than asserted.
   severed score. The two are deliberately separate layers (`SPEC.md` §3.2).
 - **Post-quantum signatures are not exercised by the demos.** They are specified
   (`SPEC.md` §3.4) and tested (`tests/test_pq_*.py`, ten stored vectors in
-  `vectors/parc/0.1-pq-signatures/` with the verdict of the released 0.3.0 for each).
+  `vectors/parc/0.1-pq-signatures/` with the verdict of the released 0.3.0 for each;
+  the same set under the new scoring-method name is in `vectors/parc/0.1-pq-signatures-sm-rep/`).
   They protect only a verifier that runs `pq-required` with a resolver or a pin;
   `auto` reports, it does not resist.
 - Freshness, revocation, presenter binding and multi-dimensional policy are specified

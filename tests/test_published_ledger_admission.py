@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sm_arp.vrp import SCORING_METHOD_V2, build_ledger, did_from_sk
+from sm_arp.vrp import build_ledger, did_from_sk
 
 from examples.published_ledger_admission import (
     CITY_A_DID,
@@ -43,6 +43,7 @@ from examples.published_ledger_admission import (
     ring_receipts,
 )
 from sm_parc import (
+    SCORING_METHOD_V2,
     AdmissionPolicy,
     admit,
     admit_over_published_ledger,
