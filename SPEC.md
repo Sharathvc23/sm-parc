@@ -67,13 +67,47 @@ Each scoring method has an old name and a new name. The maths is the same under 
 - **Phase 2 (0.6.0).** The new names become the default for writing.
 - **Verifying.** A verifier MUST treat each old name exactly as its new name, in the
   credential and in `policy.required_scoring_method` (§4 step 9). Only these four
-  strings are scoring methods: any other string, including one that differs only in
+  strings, and `sm-rep/0.3` (below), are scoring methods: any other string, including one that differs only in
   case or spacing, MUST be rejected, even when the policy names the same string.
 - A value already in a credential is never rewritten: the issuer's proof covers it,
   so a credential issued under an old name keeps verifying byte for byte.
 - sm-parc 0.4.x gates know only `nanda-rep/0.2` and reject every `sm-rep/0.2`
   credential (`scoring_method_unsupported`). Upgrade every gate before any issuer
   writes the new name.
+
+#### `sm-rep/0.3` (from sm-parc 0.5.1): an interaction recorded by both agents counts once
+
+A third method, defined after the rename, has one name: `sm-rep/0.3`. It is
+`sm-rep/0.2` with two more rules (sm-arp's co-signing companion, §5):
+
+1. A receipt earns weight only in the ledger of its own issuer or principal.
+2. A receipt that carries the counterpart link
+   (`extensions["stellarminds.ai.counterpart"]`, at all, whatever its value) earns
+   nothing and adds no edge to the collusion graph. When two agents each record one
+   interaction, the second receipt is such a counterpart. Under `sm-rep/0.2` both
+   receipts earn, and the two edges make an honest pair look like two agents vouching
+   for each other.
+
+`corroboration_rate` under 0.3 is the share of the receipts that could earn (valid, the
+subject's, not a counterpart) that do. `validity_rate` is unchanged.
+
+- **Opt-in on both sides.** No issuer writes it by default: a credential carries it
+  only when its ledger was scored with it. No gate admits on it by default: a policy
+  names it in `required_scoring_method`, or lists it in `additional_scoring_methods`
+  to admit on it next to the required method while issuers move.
+- **Recomputed by its own rules.** A verifier MUST recompute a credential with the
+  rules of the method the credential names (§4 step 16). A score computed with the 0.2
+  rules and labelled 0.3, or the reverse, MUST be rejected (`score_mismatch`).
+- **Not the same method as 0.2.** `sm-rep/0.3` matches only itself in step 9. Its score
+  is not always the lower one: an honest pair that 0.2 severs as a mutual pair keeps
+  the original's weight under 0.3.
+- **Inline mode only.** The method scores a ledger for its one subject. A community
+  ledger has many issuers and no such subject, so there is no ledger-wide 0.3 score. An
+  issuer MUST NOT mint a pointer credential (§3.1) that names it, and a pointer-mode
+  gate MUST reject one (`scoring_method_unsupported`) before fetching anything. A
+  community ledger scored with 0.2 SHOULD NOT include counterpart receipts.
+- sm-parc 0.5.0 and earlier reject every `sm-rep/0.3` credential
+  (`scoring_method_unsupported`). Upgrade every gate before any issuer writes it.
 
 **Deprecation policy** (worded the same in sm-arp, sm-parc, sm-conformance and
 sm-dissociation-receipt):
@@ -417,9 +451,10 @@ tests), a verifier MUST evaluate, in order, rejecting at the first failure:
    verifier MUST NOT skip the window when the caller supplies no clock.
 8. **presenter_mismatch** — `credentialSubject.id` MUST equal `presenter_did` (§4.6).
 9. **scoring_method_unsupported** — `credentialSubject.scoring_method` MUST name the
-   same method as `policy.required_scoring_method` (default `"nanda-rep/0.2"`), either
+   same method as `policy.required_scoring_method` (default `"nanda-rep/0.2"`) or as
+   one of `policy.additional_scoring_methods` (default: none), either
    name of a method counting as that method and no other string counting at all
-   (§2.1). A credential whose
+   (§2.1). A pointer-mode gate MUST also reject `sm-rep/0.3` here. A credential whose
    facet is the un-corroborated `nanda-rep/0.1` score is rejected here — the gate
    refuses to admit on a score with no collusion resistance (`corroboration_required`).
 10. **wrong_mode** — an inline gate MUST refuse a credential carrying `ledger_uri`, and
@@ -441,9 +476,11 @@ tests), a verifier MUST evaluate, in order, rejecting at the first failure:
 15. **anchor_absent** — when `policy.required_anchors` is non-empty, some receipt MUST
     verifiably involve an anchor (§3.3). When it is empty the result MUST carry the
     `anchor_check_disabled` warning.
-16. **score_mismatch** — the recomputed `nanda-rep/0.2` `reputation_score`,
+16. **score_mismatch** — the recomputed `reputation_score`,
     `validity_rate`, and `corroboration_rate` MUST equal the credential's (within
-    `policy.score_tolerance`). In pointer mode the ledger-wide score is recomputed and
+    `policy.score_tolerance`). They are recomputed with the rules of the method the
+    credential names: `nanda-rep/0.2` (either name), or `sm-rep/0.3` with
+    `credentialSubject.id` as the subject (§2.1). In pointer mode the ledger-wide score is recomputed and
     the subject's collusion-severed score is then DERIVED over the full graph.
 17. **below_threshold** — `reputation_score` ≥ `policy.min_reputation_score` and
     `validity_rate` ≥ `policy.min_validity_rate`. A wash-trading ring's severed

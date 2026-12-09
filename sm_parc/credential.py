@@ -41,7 +41,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from . import pq as _pq
 from .context import CONTEXT_V2, CREDENTIAL_TYPE, PARC_CONTEXT, PROOF_TYPE
 from .pq import PQ_EXTENSION_KEY, PQKeyResolver
-from .scoring import is_known_scoring_method, same_scoring_method
+from .scoring import is_known_scoring_method, is_pair_aware_method, same_scoring_method
 
 if TYPE_CHECKING:
     from sm_signing import BindingStore, Signer
@@ -191,8 +191,11 @@ def build_reputation_credential(
     scores such a ledger with the 0.1 formula, so it cannot be labelled. Pass
     ``scoring_method`` to write another name of the SAME method, for example
     ``NEUTRAL_SCORING_METHOD_V2`` (``sm-rep/0.2``) to opt in to the new name over a
-    ledger that sm-arp labelled ``nanda-rep/0.2``. It must be one of the four known
-    names and name the ledger's method, else ``ValueError``.
+    ledger that sm-arp labelled ``nanda-rep/0.2``. It must be one of the five known
+    names and name the ledger's method, else ``ValueError``. A ledger scored with
+    ``sm-rep/0.3`` gives a ``sm-rep/0.3`` credential; that method has one name, and
+    it is defined for a subject's own ledger, so combining it with ``ledger_uri``
+    (a pointer to a community ledger) raises ``ValueError``.
 
     The credential ALWAYS carries an ``id``: ``credential_id`` when supplied (a
     non-empty string), else a freshly generated ``urn:uuid:<uuid4>``. Revocation at
@@ -260,6 +263,12 @@ def build_reputation_credential(
                 f"scoring_method {scoring_method!r} does not name the ledger's method {method!r}"
             )
         method = scoring_method
+    if ledger_uri is not None and is_pair_aware_method(method):
+        # No gate admits this (sm-rep/0.3 has no ledger-wide score), so do not mint it.
+        raise ValueError(
+            "sm-rep/0.3 is defined for a subject's own ledger; a pointer credential "
+            "(ledger_uri) over a community ledger carries sm-rep/0.2"
+        )
     subject: dict[str, Any] = {
         "id": ledger["subject"],
         "behavioral_merkle_root": ledger.get("behavioral_merkle_root"),
