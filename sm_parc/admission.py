@@ -13,10 +13,12 @@ recomputation of the ledger:
   4. the credential is bound to the agent presenting it
      (``credentialSubject.id == presenter_did``) — a public credential + ledger
      cannot be replayed by a third party;
-  5. the credential's ``scoring_method`` is the corroborated, collusion-resistant
-     ``nanda-rep/0.2``, or its new name ``sm-rep/0.2`` — a credential carrying the
-     un-corroborated ``nanda-rep/0.1`` / ``sm-rep/0.1`` score, or any name that is not
-     one of these four, is rejected (``scoring_method_unsupported``);
+  5. the credential's ``scoring_method`` is the one the policy requires: by default
+     the corroborated, collusion-resistant ``nanda-rep/0.2``, or its new name
+     ``sm-rep/0.2`` — a credential carrying the un-corroborated ``nanda-rep/0.1`` /
+     ``sm-rep/0.1`` score, or any name that is not a known method, is rejected
+     (``scoring_method_unsupported``). A policy can also admit on ``sm-rep/0.3``
+     (inline mode only), which is recomputed with its own rules in step 7;
   6. the presented ledger is within the execution budget, recomputable, its receipt
      count matches the credential's signed ``receipt_count`` (no withholding), it
      lists no receipt twice, and
@@ -61,8 +63,10 @@ from sm_arp.vrp import (
     _effective_receipts,
     behavioral_merkle_root,
     corroboration_rate,
+    corroboration_rate_v3,
     is_corroborated,
     reputation_score_v2,
+    reputation_score_v3,
     validity_rate,
 )
 
@@ -75,7 +79,7 @@ from .credential import (
     pin_conflict,
 )
 from .pq import PQKeyResolver
-from .scoring import SCORING_METHOD_V2, same_scoring_method
+from .scoring import SCORING_METHOD_V2, is_pair_aware_method, same_scoring_method
 
 if TYPE_CHECKING:
     from sm_signing import BindingStore
@@ -110,6 +114,12 @@ class AdmissionPolicy:
     # Either name of a method is that method (nanda-rep/0.2 is sm-rep/0.2; SPEC §2.1).
     # The default is sm-parc's own constant, never sm-arp's: the old name in 0.5.x.
     required_scoring_method: str = SCORING_METHOD_V2
+    # Other methods the gate also admits on, next to ``required_scoring_method``. For
+    # a chapter whose issuers are moving from one method to another: for example
+    # ``{SCORING_METHOD_V3}`` to admit ``sm-rep/0.3`` credentials as well as 0.2 ones.
+    # Empty by default, so the gate admits on exactly one method. Each credential is
+    # recomputed with the rules of the method it names, never with another's.
+    additional_scoring_methods: set[str] = field(default_factory=set)
     # Anchor rule (both admission modes since 0.2.2): a local allowlist of
     # known-honest "anchor" dids. The presented/fetched ledger must VERIFIABLY
     # involve at least one anchor — issued by it, or carrying its verifying
@@ -294,8 +304,8 @@ def _check_envelope(
     # admit on it (corroboration_required).
     scoring_method = subject.get("scoring_method")
     # Both names of a method count as that method; a name that is not one of the
-    # four known names never matches, not even itself (SPEC §2.1, §4 step 9).
-    if not same_scoring_method(scoring_method, policy.required_scoring_method):
+    # five known names never matches, not even itself (SPEC §2.1, §4 step 9).
+    if not _method_admitted(scoring_method, policy):
         return AdmissionResult(
             False,
             "scoring_method_unsupported",
@@ -303,6 +313,19 @@ def _check_envelope(
             f"{policy.required_scoring_method!r} (corroboration_required)",
         )
     return None
+
+
+def _method_admitted(method: object, policy: AdmissionPolicy) -> bool:
+    """Is ``method`` the policy's required scoring method, or one of its additional
+    ones? A policy value that is not a known method name admits nothing."""
+    additional = policy.additional_scoring_methods
+    if isinstance(additional, str):
+        # A bare string would be iterated letter by letter and admit nothing, which
+        # hides the mistake. One name is one name.
+        additional = {additional}
+    return same_scoring_method(method, policy.required_scoring_method) or any(
+        same_scoring_method(method, other) for other in additional
+    )
 
 
 def subject_severed_score(
@@ -423,8 +446,9 @@ def admit(
     presented ledger must be within ``policy.max_ledger_receipts``, its signed
     ``receipt_count`` must match (anti-withholding), every receipt must have been
     issued by the subject (``ledger_subject_mismatch``), and the recomputed
-    nanda-rep/0.2 ``reputation_score`` / ``validity_rate`` / ``corroboration_rate``
-    must match the signed facet.
+    ``reputation_score`` / ``validity_rate`` / ``corroboration_rate`` must match the
+    signed facet. They are recomputed with the rules of the method the credential
+    names: nanda-rep/0.2 (either name), or ``sm-rep/0.3`` when the policy admits it.
 
     Every result carries ``warnings`` naming the defences the policy left disabled —
     notably ``anchor_check_disabled`` when ``required_anchors`` is empty.
@@ -573,9 +597,20 @@ def _admit_inline_ledger(
         # canNOT sever an N-party ring — the subject's own receipts form a star, not a
         # strongly-connected component. Ring severance needs the full community graph;
         # that is admit_over_published_ledger, not this function.
-        recomputed_score = reputation_score_v2(receipts, is_valid=is_valid)
+        # A credential is recomputed with the rules of the method it names. Under
+        # sm-rep/0.3 a receipt that carries the counterpart link (the subject's own
+        # record of an interaction the other agent already recorded) earns nothing,
+        # so an interaction both agents recorded is counted once, in the ledger of
+        # the agent whose receipt came first.
         recomputed_validity = validity_rate(receipts, is_valid=is_valid)
-        recomputed_corroboration = corroboration_rate(receipts, is_valid=is_valid)
+        if is_pair_aware_method(subject.get("scoring_method")):
+            recomputed_score = reputation_score_v3(receipts, subject=subject_did, is_valid=is_valid)
+            recomputed_corroboration = corroboration_rate_v3(
+                receipts, subject=subject_did, is_valid=is_valid
+            )
+        else:
+            recomputed_score = reputation_score_v2(receipts, is_valid=is_valid)
+            recomputed_corroboration = corroboration_rate(receipts, is_valid=is_valid)
         if (
             abs(recomputed_score - float(subject.get("reputation_score", 0)))
             > policy.score_tolerance
@@ -750,6 +785,17 @@ def _admit_pointer(
     ledger_uri = subject.get("ledger_uri")
     if not isinstance(ledger_uri, str):
         return AdmissionResult(False, "wrong_mode", "inline credential (no ledger_uri); use admit")
+    if is_pair_aware_method(subject.get("scoring_method")):
+        # sm-rep/0.3 scores a ledger for its one subject: a receipt earns only in the
+        # ledger of its own issuer or principal. A community ledger has many issuers
+        # and no such subject, so there is no ledger-wide 0.3 score to hold the
+        # credential to. Refused before anything is fetched.
+        return AdmissionResult(
+            False,
+            "scoring_method_unsupported",
+            "sm-rep/0.3 is defined for a subject's own ledger (inline mode); a pointer "
+            "credential over a community ledger carries sm-rep/0.2",
+        )
 
     ledger = fetch(ledger_uri)
     return _guarded(

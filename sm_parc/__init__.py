@@ -67,8 +67,10 @@ from .scoring import (
     SCORING_METHOD,
     SCORING_METHOD_ALIASES,
     SCORING_METHOD_V2,
+    SCORING_METHOD_V3,
     canonical_scoring_method,
     is_known_scoring_method,
+    is_pair_aware_method,
     same_scoring_method,
 )
 
@@ -102,6 +104,7 @@ __all__ = [
     "SCORING_METHOD",
     "SCORING_METHOD_ALIASES",
     "SCORING_METHOD_V2",
+    "SCORING_METHOD_V3",
     "WARNING_ANCHOR_CHECK_DISABLED",
     "AdmissionPolicy",
     "AdmissionResult",
@@ -117,6 +120,7 @@ __all__ = [
     "inclusion_proof",
     "is_issuer_aware",
     "is_known_scoring_method",
+    "is_pair_aware_method",
     "parse_rfc3339_instant",
     "pq_available",
     "pq_issuer_key_resolver",

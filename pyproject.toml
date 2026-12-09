@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sm-parc"
-version = "0.5.0"
+version = "0.5.1"
 description = "Portable Agent Reputation Credential — a verifiable, recomputable reputation VC consumed at chapter admission"
 readme = "README.md"
 license = "MIT"
@@ -41,10 +41,11 @@ dependencies = [
     # the floor because it refuses small-order and non-canonical Ed25519 keys: under
     # 0.4.0 a receipt naming the neutral-point did as its counterparty counted as
     # corroborated with a constant witness signature, with no real counterparty.
-    # The upper bound admits sm-arp 0.6, which adds the new scoring-method names.
-    # sm-parc takes no default from sm-arp and accepts both names, so the gate
-    # behaves the same on 0.5.x and 0.6.x.
-    "sm-arp>=0.5.2,<0.7",
+    # 0.6.1 is the floor from sm-parc 0.5.1: it has the sm-rep/0.3 scorer the gate
+    # recomputes with, and it rejects a witness signature that is not the canonical
+    # base64 spelling of its bytes. sm-parc takes no default name from sm-arp and
+    # accepts both names of the 0.1 and 0.2 methods.
+    "sm-arp>=0.6.1,<0.7",
 ]
 
 [project.urls]

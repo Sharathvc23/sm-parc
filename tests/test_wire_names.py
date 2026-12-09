@@ -91,7 +91,13 @@ def test_defaults_are_the_old_names_in_phase_one() -> None:
         "nanda-rep/0.1": "sm-rep/0.1",
         "nanda-rep/0.2": "sm-rep/0.2",
     }
-    assert {"nanda-rep/0.1", "nanda-rep/0.2", "sm-rep/0.1", "sm-rep/0.2"} == KNOWN_SCORING_METHODS
+    assert {
+        "nanda-rep/0.1",
+        "nanda-rep/0.2",
+        "sm-rep/0.1",
+        "sm-rep/0.2",
+        "sm-rep/0.3",  # defined after the rename: one name (tests/test_pair_scoring.py)
+    } == KNOWN_SCORING_METHODS
 
 
 def test_defaults_do_not_come_from_sm_arp() -> None:
@@ -101,7 +107,7 @@ def test_defaults_do_not_come_from_sm_arp() -> None:
     assert AdmissionPolicy().required_scoring_method == "nanda-rep/0.2"
 
 
-LOOKALIKES = ["", "sm-rep/0.3", "nanda-rep/0.3", "NANDA-REP/0.2", " nanda-rep/0.2", "rep/0.2"]
+LOOKALIKES = ["", "sm-rep/0.4", "nanda-rep/0.3", "SM-REP/0.3", " nanda-rep/0.2", "rep/0.2"]
 
 
 @pytest.mark.parametrize("value", LOOKALIKES)
@@ -140,7 +146,7 @@ def test_uncorroborated_method_is_rejected_under_either_name(method: str) -> Non
     assert result.stage == "scoring_method_unsupported"
 
 
-@pytest.mark.parametrize("method", ["nanda-rep/0.3", "sm-rep/0.3", "NANDA-REP/0.2"])
+@pytest.mark.parametrize("method", ["nanda-rep/0.3", "sm-rep/0.4", "NANDA-REP/0.2"])
 def test_unknown_method_is_rejected(method: str) -> None:
     led = ledger(method=method)
     result = _admit(_credential(led), led)
@@ -149,8 +155,8 @@ def test_unknown_method_is_rejected(method: str) -> None:
 
 
 def test_unknown_method_is_rejected_even_when_the_policy_names_it() -> None:
-    led = ledger(method="sm-rep/0.3")
-    result = _admit(_credential(led), led, required_scoring_method="sm-rep/0.3")
+    led = ledger(method="sm-rep/0.4")
+    result = _admit(_credential(led), led, required_scoring_method="sm-rep/0.4")
     assert not result.ok
     assert result.stage == "scoring_method_unsupported"
 
@@ -213,7 +219,7 @@ def test_opt_in_without_a_change_is_byte_identical_to_the_default() -> None:
     assert _credential(led, scoring_method=SCORING_METHOD_V2) == _credential(led)
 
 
-@pytest.mark.parametrize("name", ["sm-rep/0.3", "NANDA-REP/0.2", ""])
+@pytest.mark.parametrize("name", ["sm-rep/0.4", "NANDA-REP/0.2", ""])
 def test_opt_in_refuses_an_unknown_name(name: str) -> None:
     with pytest.raises(ValueError, match="unknown scoring method"):
         _credential(ledger(), scoring_method=name)

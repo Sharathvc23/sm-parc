@@ -4,7 +4,36 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.5.0] — Unreleased
+## [0.5.1] — 2026-12-09
+
+### Added
+- **`sm-rep/0.3` at the admission gate** (SPEC §2.1): an interaction recorded by both
+  agents counts once. The method is sm-arp 0.6.1's: the 0.2 rules, plus a receipt earns
+  only in the ledger of its own issuer or principal, and a receipt that carries the
+  counterpart link earns nothing. New `SCORING_METHOD_V3` (`"sm-rep/0.3"`) and
+  `is_pair_aware_method`; `KNOWN_SCORING_METHODS` now has five names.
+- **Opt-in on both sides.** A credential carries the method only when its ledger was
+  scored with it (`sm_arp.vrp.build_ledger(..., method="sm-rep/0.3")`). The default
+  policy does not admit on it. Name it in `AdmissionPolicy.required_scoring_method`,
+  or list it in the new `AdmissionPolicy.additional_scoring_methods` to admit on it
+  next to the required method while issuers move.
+- **Recomputed by its own rules** (§4 step 16). A score computed with the 0.2 rules
+  under the 0.3 label, or the reverse, is `score_mismatch`.
+- **Inline mode only.** `build_reputation_credential` refuses to mint a pointer
+  credential (`ledger_uri`) that names it, and `admit_over_published_ledger` rejects
+  one (`scoring_method_unsupported`) before fetching: a community ledger has no single
+  subject, so there is no ledger-wide 0.3 score.
+- Vector `vectors/parc/0.1/sm-rep-03-inline-pair.json`, written and checked by
+  `scripts/gen_pair_vector.py`; tests in `tests/test_pair_scoring.py`.
+
+### Changed
+- **The sm-arp requirement is now `>=0.6.1,<0.7`** (was `>=0.5.2,<0.7`). 0.6.1 has the
+  0.3 scorer, and rejects a counterparty co-signature that is not the canonical base64
+  spelling of its bytes.
+- sm-parc 0.5.0 and earlier reject every `sm-rep/0.3` credential. Upgrade every gate
+  before any issuer writes it.
+
+## [0.5.0] — 2026-12-08
 
 ### Changed
 - **Two-phase rename of the scoring methods** (SPEC §2.1): `nanda-rep/0.1` →

@@ -143,14 +143,14 @@ def admit_pointer(led: dict[str, Any], min_score: float = 5.0):
 # ── 1. sm-arp >= 0.5.2: no corroboration under a key that identifies nobody ──
 
 
-def test_sm_parc_requires_sm_arp_0_5_2() -> None:
+def test_sm_parc_requires_sm_arp_0_6_1() -> None:
     (arp,) = [r for r in requires("sm-parc") or [] if r.replace("_", "-").startswith("sm-arp")]
     assert set(arp.split(";")[0].removeprefix("sm-arp").replace(" ", "").split(",")) == {
-        ">=0.5.2",
-        "<0.7",  # 0.6 adds the new scoring-method names; sm_parc.scoring accepts both
+        ">=0.6.1",  # the sm-rep/0.3 scorer the gate recomputes with
+        "<0.7",
     }
     installed = tuple(int(x) for x in version("sm-arp").split(".")[:3])
-    assert installed >= (0, 5, 2)
+    assert installed >= (0, 6, 1)
 
 
 def test_self_corroboration_under_the_neutral_point_key_is_refused() -> None:

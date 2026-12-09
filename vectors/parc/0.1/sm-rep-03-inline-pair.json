@@ -1,0 +1,156 @@
+{
+  "description": "A sm-rep/0.3 credential over a subject's own ledger of four corroborated receipts, one of which carries the counterpart link. The counterpart earns nothing: reputation_score counts three receipts. A gate admits it only under a policy that names sm-rep/0.3 (required_scoring_method or additional_scoring_methods), and recomputes it with the 0.3 rules.",
+  "inputs": {
+    "issuer_sk_hex": "550f382dbac901c8068e2508511b8be2470707a530e95f5435f614aa797c3c82",
+    "valid_from": "2026-06-07T00:00:00Z",
+    "valid_until": "2026-07-07T00:00:00Z",
+    "credential_id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+    "presenter_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+    "now": "2026-06-08T00:00:00Z"
+  },
+  "ledger": {
+    "subject": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+    "scoring_method": "sm-rep/0.3",
+    "behavioral_merkle_root": "sha256:ec30ab4d8e75a956abbd4bd5cb2feff74f434c9740be83f2f9eaa4b093343c5b",
+    "reputation_score": 15.0,
+    "validity_rate": 1.0,
+    "receipt_count": 4,
+    "as_of": "2026-06-07T00:00:10Z",
+    "receipts": [
+      {
+        "version": "arp/0.1",
+        "receipt_id": "00000000-2222-4222-8222-222222222222",
+        "issuer_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "principal_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "issued_at": "2026-06-07T00:00:00Z",
+        "action": {
+          "category": "purchase",
+          "human_summary": "stationery order 0",
+          "outcome": "completed",
+          "counterparty_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd"
+        },
+        "signature": "AA==",
+        "evidence": {
+          "witness_signatures": [
+            {
+              "witness_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd",
+              "signature": "j/dh65J5H0oxin0+1ylWncfM1loTi3Gx/NTOKDCbfhufQkV9NtkKZfcD/3JCKjb8Hn28CTDv71hdRDOfmuhVCQ=="
+            }
+          ]
+        }
+      },
+      {
+        "version": "arp/0.1",
+        "receipt_id": "00000001-2222-4222-8222-222222222222",
+        "issuer_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "principal_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "issued_at": "2026-06-07T00:00:01Z",
+        "action": {
+          "category": "purchase",
+          "human_summary": "stationery order 1",
+          "outcome": "completed",
+          "counterparty_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd"
+        },
+        "signature": "AA==",
+        "evidence": {
+          "witness_signatures": [
+            {
+              "witness_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd",
+              "signature": "Ndi4b2BhzYjzCbFeI4uPs9XSrv07n2PsPxUATH38O/W1BA1pfmeaJPqALY84YZTZ5JcKQlnGrO0rzDjhUPxKAQ=="
+            }
+          ]
+        }
+      },
+      {
+        "version": "arp/0.1",
+        "receipt_id": "00000002-2222-4222-8222-222222222222",
+        "issuer_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "principal_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "issued_at": "2026-06-07T00:00:02Z",
+        "action": {
+          "category": "purchase",
+          "human_summary": "stationery order 2",
+          "outcome": "completed",
+          "counterparty_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd"
+        },
+        "signature": "AA==",
+        "evidence": {
+          "witness_signatures": [
+            {
+              "witness_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd",
+              "signature": "fspEVFZQU46fTHvh6ffCOTlgZa50GUIHneRjlGEL3s4AgGFz3g3DH+zfWNONLNAXQ3VP6jL3EJFuQLkS2M+MCA=="
+            }
+          ]
+        }
+      },
+      {
+        "version": "arp/0.1",
+        "receipt_id": "00000009-2222-4222-8222-222222222222",
+        "issuer_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "principal_did": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+        "issued_at": "2026-06-07T00:00:09Z",
+        "action": {
+          "category": "payment_received",
+          "human_summary": "payment received for stationery order 9",
+          "outcome": "completed",
+          "counterparty_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd"
+        },
+        "extensions": {
+          "stellarminds.ai.counterpart": {
+            "v": 1,
+            "receipt_hash": "feb00dc226d491f4be772f5efe7712ac2af47ecdd6fc644ef71ead6df5818a56",
+            "receipt_id": "00000009-3333-4333-8333-333333333333",
+            "issuer_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd"
+          }
+        },
+        "signature": "AA==",
+        "evidence": {
+          "witness_signatures": [
+            {
+              "witness_did": "did:key:z6MkvKXpUuchvX7Czuug9fromWrDZQxZRDba231SjSJKDzMd",
+              "signature": "5udlhAcrUeKWPUysF9DtvNaQLJHfY+3udFJ0v9thlsjqAeUhvv63wusE1Ns2rwx1m/e6I4Os5qyfTgoeHNZtDQ=="
+            }
+          ]
+        }
+      }
+    ],
+    "corroboration_rate": 1.0
+  },
+  "credential": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://stellarminds.ai/contexts/parc/v0.1"
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+    "type": [
+      "VerifiableCredential",
+      "ReputationCredential"
+    ],
+    "issuer": "did:key:z6MkfrWL8w4ERLG2JXLh1MtUZBYFkeqAjt5uAQRQkDGRPNH1",
+    "validFrom": "2026-06-07T00:00:00Z",
+    "validUntil": "2026-07-07T00:00:00Z",
+    "credentialSubject": {
+      "id": "did:key:z6MkioT9VT2S5MP2wsBTZAZzA6LqcNGB3Wra9CrGEkaH3oPV",
+      "behavioral_merkle_root": "sha256:ec30ab4d8e75a956abbd4bd5cb2feff74f434c9740be83f2f9eaa4b093343c5b",
+      "scoring_method": "sm-rep/0.3",
+      "reputation_score": 15.0,
+      "validity_rate": 1.0,
+      "receipt_count": 4,
+      "as_of": "2026-06-07T00:00:10Z",
+      "corroboration_rate": 1.0
+    },
+    "proof": {
+      "type": "Ed25519Signature2020",
+      "verificationMethod": "did:key:z6MkfrWL8w4ERLG2JXLh1MtUZBYFkeqAjt5uAQRQkDGRPNH1",
+      "proofValue": "hyJhvQH/dm78ZM5H4Cx+jhtD7tjP+7VA+NIX+f+CexyUcCzym2PrTR0uXCvPpn2YCimdfWg21PU+UzTPxFs+Dg=="
+    }
+  },
+  "credential_jcs_sha256": "dbc896868df7d7246fc6a8a4752cb582e62f979e30b88d1aee894cce52380142",
+  "proof_value": "hyJhvQH/dm78ZM5H4Cx+jhtD7tjP+7VA+NIX+f+CexyUcCzym2PrTR0uXCvPpn2YCimdfWg21PU+UzTPxFs+Dg==",
+  "score_under_sm_rep_0_2": 20.0,
+  "expected": {
+    "policy_requires_sm_rep_0_3": "admitted",
+    "policy_requires_sm_rep_0_2_and_adds_0_3": "admitted",
+    "policy_default": "scoring_method_unsupported"
+  }
+}
