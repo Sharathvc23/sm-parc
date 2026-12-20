@@ -21,6 +21,9 @@ from typing import Any
 
 import base58
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 from sm_arp import Identity, issue_receipt, verify_receipt, vrp
 
 from sm_parc import (
@@ -144,13 +147,16 @@ def admit_pointer(led: dict[str, Any], min_score: float = 5.0):
 
 
 def test_sm_parc_requires_sm_arp_0_6_1() -> None:
-    (arp,) = [r for r in requires("sm-parc") or [] if r.replace("_", "-").startswith("sm-arp")]
-    assert set(arp.split(";")[0].removeprefix("sm-arp").replace(" ", "").split(",")) == {
+    reqs = [Requirement(r) for r in requires("sm-parc") or []]
+    (arp,) = [r for r in reqs if canonicalize_name(r.name) == "sm-arp"]
+    assert {str(s) for s in arp.specifier} == {
         ">=0.6.1",  # the sm-rep/0.3 scorer the gate recomputes with
-        "<0.7",
+        "<0.10",
     }
-    installed = tuple(int(x) for x in version("sm-arp").split(".")[:3])
-    assert installed >= (0, 6, 1)
+    # Version() reads a pre-release such as 0.9.0rc1, which int() cannot.
+    installed = Version(version("sm-arp"))
+    assert installed >= Version("0.6.1")
+    assert arp.specifier.contains(installed, prereleases=True)
 
 
 def test_self_corroboration_under_the_neutral_point_key_is_refused() -> None:

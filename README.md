@@ -265,7 +265,7 @@ result.pq_key_source  # "resolver" | "pinned" | "inline" | None
 ## Installation
 
 ```bash
-pip install sm-parc          # depends on sm-arp>=0.6.1,<0.7 (carries sm_arp.vrp)
+pip install sm-parc          # depends on sm-arp>=0.6.1,<0.10 (carries sm_arp.vrp)
 pip install 'sm-parc[pq]'    # optional: post-quantum (ML-DSA) signatures
 # working draft: pip install git+https://github.com/Sharathvc23/sm-parc.git
 ```

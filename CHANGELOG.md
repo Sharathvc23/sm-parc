@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- **The sm-arp requirement is now `>=0.6.1,<0.10`** (was `>=0.6.1,<0.7`).
+  `sm_arp.vrp`, which carries the `sm-rep` scorers the gate recomputes with, is
+  byte-for-byte the same in 0.6.1, 0.7.0 and 0.8.0; 0.9 renames only the canonical
+  base64 decoder it imports. The suite passes on sm-arp 0.8.0 and 0.9.0rc1.
+
+### Fixed
+- The requirement test parsed the installed sm-arp version with `int()`, which
+  cannot read a pre-release such as `0.9.0rc1`. It now uses `packaging`, which the
+  `dev` extra declares.
+
 ## [0.5.1] — 2026-12-09
 
 ### Added

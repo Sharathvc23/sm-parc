@@ -44,8 +44,10 @@ dependencies = [
     # 0.6.1 is the floor from sm-parc 0.5.1: it has the sm-rep/0.3 scorer the gate
     # recomputes with, and it rejects a witness signature that is not the canonical
     # base64 spelling of its bytes. sm-parc takes no default name from sm-arp and
-    # accepts both names of the 0.1 and 0.2 methods.
-    "sm-arp>=0.6.1,<0.7",
+    # accepts both names of the 0.1 and 0.2 methods. The cap is <0.10: sm_arp.vrp is
+    # byte-for-byte the same in 0.6.1, 0.7.0 and 0.8.0, and 0.9 only renames the
+    # canonical base64 decoder it imports, so the scorer is unchanged through 0.9.
+    "sm-arp>=0.6.1,<0.10",
 ]
 
 [project.urls]
@@ -66,6 +68,7 @@ pq = [
     "sm-signing[pq]>=0.3.1",
 ]
 dev = [
+    "packaging>=22",
     "pytest>=7.0",
     "ruff==0.15.13",
     "mypy>=1.0",
